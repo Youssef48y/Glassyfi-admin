@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   LayoutGrid,
   Layers,
@@ -17,6 +17,9 @@ import {
   Pencil,
   Save,
   X,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
 } from 'lucide-react';
 import { supabase, triggerSilentSync } from '../lib/supabase';
 import {
@@ -29,6 +32,27 @@ import { ToggleSwitch } from './ToggleSwitch';
 import { ConfirmDialog } from './ConfirmDialog';
 
 const ASPECT_OPTIONS = ['2x2', '4x2', '4x1'];
+
+function isFiniteOrder(value) {
+  return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
+}
+
+function sortByOrder(list) {
+  return list
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => {
+      const aValid = isFiniteOrder(a.item.sort_order);
+      const bValid = isFiniteOrder(b.item.sort_order);
+      if (aValid && bValid) {
+        const diff = Number(a.item.sort_order) - Number(b.item.sort_order);
+        if (diff !== 0) return diff;
+      } else if (aValid !== bValid) {
+        return aValid ? -1 : 1;
+      }
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.item);
+}
 
 function buildJsonTemplate(aspectRatio = '2x2') {
   if (aspectRatio === '4x1') {
@@ -225,6 +249,234 @@ function DynamicWidgetMiniPreview({ layout, aspectRatio = '2x2' }) {
   );
 }
 
+function WidgetControlCard({
+  itemKey,
+  titleAr,
+  titleEn,
+  sortOrder,
+  isVisible,
+  isPro,
+  isNew,
+  targetAudience,
+  busy,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
+  onChangeSortOrder,
+  onEditTitles,
+  onPatch,
+}) {
+  const [orderDraft, setOrderDraft] = useState(
+    isFiniteOrder(sortOrder) ? String(sortOrder) : '',
+  );
+
+  useEffect(() => {
+    setOrderDraft(isFiniteOrder(sortOrder) ? String(sortOrder) : '');
+  }, [sortOrder]);
+
+  function commitSortOrder() {
+    const trimmed = orderDraft.trim();
+    if (!trimmed) {
+      setOrderDraft(isFiniteOrder(sortOrder) ? String(sortOrder) : '');
+      return;
+    }
+    const parsed = Number.parseInt(trimmed, 10);
+    if (!Number.isFinite(parsed)) {
+      setOrderDraft(isFiniteOrder(sortOrder) ? String(sortOrder) : '');
+      return;
+    }
+    if (isFiniteOrder(sortOrder) && parsed === Number(sortOrder)) {
+      return;
+    }
+    onChangeSortOrder(parsed);
+  }
+
+  const aud = targetAudience || 'all';
+  const audBadge = getAudienceBadge(aud);
+
+  return (
+    <article className="glass-panel widget-card">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <h3 style={{ margin: 0, fontSize: '0.96rem' }}>{titleAr}</h3>
+            {isPro ? (
+              <span className="badge badge-amber">
+                <Crown size={11} /> Pro
+              </span>
+            ) : (
+              <span className="badge badge-neutral">مجاني</span>
+            )}
+            {isNew && (
+              <span className="badge badge-white">
+                <Sparkles size={11} /> جديد
+              </span>
+            )}
+            {aud !== 'all' && (
+              <span className={`badge ${audBadge.className}`}>{audBadge.label}</span>
+            )}
+          </div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+            {titleEn}
+          </div>
+          <span className="widget-key-pill">{itemKey}</span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          {!isVisible && (
+            <span className="badge badge-rose">
+              <EyeOff size={11} /> مخفي
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary btn-icon"
+            style={{ width: 30, height: 30 }}
+            disabled={busy}
+            onClick={onEditTitles}
+            title="تعديل الاسم العربي والإنجليزي"
+            aria-label={`تعديل اسم ${titleAr}`}
+          >
+            <Pencil size={13} />
+          </button>
+        </div>
+      </div>
+
+      {/* Order badge / numeric input & Up / Down buttons */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          padding: '6px 9px',
+          borderRadius: 10,
+          background: 'var(--glass-bg-soft)',
+          border: '1px solid var(--glass-border)',
+        }}
+      >
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span className="field-hint" style={{ fontSize: '0.72rem' }}>
+            الترتيب:
+          </span>
+          <input
+            type="number"
+            className="input mono"
+            aria-label={`ترتيب ${titleAr}`}
+            value={orderDraft}
+            disabled={busy}
+            onChange={(e) => setOrderDraft(e.target.value)}
+            onBlur={commitSortOrder}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setOrderDraft(isFiniteOrder(sortOrder) ? String(sortOrder) : '');
+                e.currentTarget.blur();
+              }
+            }}
+            style={{
+              width: 64,
+              padding: '3px 7px',
+              fontSize: '0.76rem',
+              textAlign: 'center',
+              borderRadius: 8,
+            }}
+          />
+        </div>
+
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-icon"
+            style={{ width: 28, height: 28, borderRadius: 8 }}
+            disabled={busy || !canMoveUp}
+            onClick={onMoveUp}
+            title="تقديم للأمام (أعلى)"
+            aria-label={`تقديم ${titleAr} للأمام`}
+          >
+            <ArrowUp size={13} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-icon"
+            style={{ width: 28, height: 28, borderRadius: 8 }}
+            disabled={busy || !canMoveDown}
+            onClick={onMoveDown}
+            title="تأخير للخلف (أسفل)"
+            aria-label={`تأخير ${titleAr} للخلف`}
+          >
+            <ArrowDown size={13} />
+          </button>
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 7 }}>
+        <div className="switch-row" style={{ flexDirection: 'column', alignItems: 'center', gap: 6, padding: '8px 6px' }}>
+          <span className="switch-title" style={{ fontSize: '0.74rem' }}>
+            <Eye size={13} color={isVisible ? 'var(--emerald)' : 'var(--text-muted)'} />
+            الظهور
+          </span>
+          <ToggleSwitch
+            checked={isVisible}
+            disabled={busy}
+            tone="emerald"
+            onChange={() => onPatch({ is_visible: !isVisible })}
+            ariaLabel={`ظهور ${titleAr}`}
+          />
+        </div>
+
+        <div className="switch-row" style={{ flexDirection: 'column', alignItems: 'center', gap: 6, padding: '8px 6px' }}>
+          <span className="switch-title" style={{ fontSize: '0.74rem' }}>
+            <Crown size={13} color={isPro ? 'var(--amber)' : 'var(--text-muted)'} />
+            Pro
+          </span>
+          <ToggleSwitch
+            checked={isPro}
+            disabled={busy}
+            tone="amber"
+            onChange={() => onPatch({ is_pro: !isPro })}
+            ariaLabel={`حالة Pro لعنصر ${titleAr}`}
+          />
+        </div>
+
+        <div className="switch-row" style={{ flexDirection: 'column', alignItems: 'center', gap: 6, padding: '8px 6px' }}>
+          <span className="switch-title" style={{ fontSize: '0.74rem' }}>
+            <Sparkles size={13} color={isNew ? '#ffffff' : 'var(--text-muted)'} />
+            جديد
+          </span>
+          <ToggleSwitch
+            checked={isNew}
+            disabled={busy}
+            tone="white"
+            onChange={() => onPatch({ is_new: !isNew })}
+            ariaLabel={`شارة جديد لعنصر ${titleAr}`}
+          />
+        </div>
+      </div>
+
+      <div>
+        <div className="field-hint" style={{ marginBottom: 5 }}>الجمهور المستهدف</div>
+        <div className="audience-mini">
+          {AUDIENCE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              disabled={busy}
+              className={`audience-mini-btn${aud === opt.value ? ` active-${opt.value}` : ''}`}
+              onClick={() => onPatch({ target_audience: opt.value })}
+            >
+              {opt.shortLabel}
+            </button>
+          ))}
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export function WidgetsTab({
   widgets,
   depthTools,
@@ -235,9 +487,14 @@ export function WidgetsTab({
 }) {
   const [subTab, setSubTab] = useState('widgets'); // 'widgets' | 'depth' | 'dynamic'
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [flatOrderView, setFlatOrderView] = useState(false);
   const [audienceFilter, setAudienceFilter] = useState('all_filter');
   const [searchQuery, setSearchQuery] = useState('');
   const [busyKeys, setBusyKeys] = useState({});
+
+  // Title editing modal state (widgets_config & depth_tools_config)
+  const [editModal, setEditModal] = useState(null);
+  const [editSaving, setEditSaving] = useState(false);
 
   // Dynamic JSON Widget Builder State
   const [dynForm, setDynForm] = useState(INITIAL_DYN_FORM);
@@ -257,10 +514,13 @@ export function WidgetsTab({
     }
   }, [dynForm.jsonText]);
 
-  // Filtered 40 Home Widgets
+  const sortedWidgets = useMemo(() => sortByOrder(widgets), [widgets]);
+  const sortedDepthTools = useMemo(() => sortByOrder(depthTools), [depthTools]);
+
+  // Filtered Home Widgets (sorted by sort_order ascending)
   const filteredWidgets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return widgets.filter((w) => {
+    return sortedWidgets.filter((w) => {
       if (selectedCategory !== 'all' && w.category !== selectedCategory) return false;
       if (audienceFilter !== 'all_filter' && (w.target_audience || 'all') !== audienceFilter) {
         return false;
@@ -274,7 +534,7 @@ export function WidgetsTab({
       }
       return true;
     });
-  }, [widgets, selectedCategory, audienceFilter, searchQuery]);
+  }, [sortedWidgets, selectedCategory, audienceFilter, searchQuery]);
 
   const groupedWidgets = useMemo(() => {
     const groups = new Map();
@@ -290,10 +550,10 @@ export function WidgetsTab({
     });
   }, [filteredWidgets]);
 
-  // Filtered 15 Depth Studio Clocks & Tools
+  // Filtered Depth Studio Clocks & Tools (sorted by sort_order ascending)
   const filteredDepth = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return depthTools.filter((d) => {
+    return sortedDepthTools.filter((d) => {
       if (audienceFilter !== 'all_filter' && (d.target_audience || 'all') !== audienceFilter) {
         return false;
       }
@@ -306,7 +566,7 @@ export function WidgetsTab({
       }
       return true;
     });
-  }, [depthTools, audienceFilter, searchQuery]);
+  }, [sortedDepthTools, audienceFilter, searchQuery]);
 
   const groupedDepth = useMemo(() => {
     const groups = new Map();
@@ -353,6 +613,173 @@ export function WidgetsTab({
       notify(`تعذر تحديث أداة العمق: ${err.message}`, 'error');
     } finally {
       setBusyKeys((prev) => ({ ...prev, [toolKey]: false }));
+    }
+  }
+
+  async function updateItemSortOrder(tableName, keyCol, itemKey, nextOrder) {
+    setBusyKeys((prev) => ({ ...prev, [itemKey]: true }));
+    try {
+      const { error } = await supabase
+        .from(tableName)
+        .update({ sort_order: nextOrder })
+        .eq(keyCol, itemKey);
+      if (error) throw error;
+      triggerSilentSync({ topic: 'all_users' });
+      notify('تم تحديث رقم الترتيب ومزامنة التطبيقات فورياً', 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(`تعذر تحديث الترتيب: ${err.message}`, 'error');
+    } finally {
+      setBusyKeys((prev) => ({ ...prev, [itemKey]: false }));
+    }
+  }
+
+  async function swapItemsOrder(tableName, keyCol, contextItems, currentIndex, direction) {
+    const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+    if (targetIndex < 0 || targetIndex >= contextItems.length) return;
+
+    const currentItem = contextItems[currentIndex];
+    const targetItem = contextItems[targetIndex];
+    const currentKey = currentItem[keyCol];
+    const targetKey = targetItem[keyCol];
+
+    const hasDistinctOrders =
+      isFiniteOrder(currentItem.sort_order) &&
+      isFiniteOrder(targetItem.sort_order) &&
+      Number(currentItem.sort_order) !== Number(targetItem.sort_order);
+
+    if (hasDistinctOrders) {
+      const currentOrder = Number(currentItem.sort_order);
+      const targetOrder = Number(targetItem.sort_order);
+
+      setBusyKeys((prev) => ({ ...prev, [currentKey]: true, [targetKey]: true }));
+      try {
+        const { error: err1 } = await supabase
+          .from(tableName)
+          .update({ sort_order: targetOrder })
+          .eq(keyCol, currentKey);
+        if (err1) throw err1;
+
+        const { error: err2 } = await supabase
+          .from(tableName)
+          .update({ sort_order: currentOrder })
+          .eq(keyCol, targetKey);
+        if (err2) {
+          await supabase
+            .from(tableName)
+            .update({ sort_order: currentOrder })
+            .eq(keyCol, currentKey);
+          throw err2;
+        }
+
+        triggerSilentSync({ topic: 'all_users' });
+        notify('تم تحديث الترتيب ومزامنة التطبيقات فورياً', 'success');
+        await onRefresh();
+      } catch (err) {
+        notify(`تعذر تبديل الترتيب: ${err.message}`, 'error');
+      } finally {
+        setBusyKeys((prev) => ({ ...prev, [currentKey]: false, [targetKey]: false }));
+      }
+      return;
+    }
+
+    // Fallback for tied or null sort_order values: normalize strictly increasing slots
+    const reordered = [...contextItems];
+    reordered[currentIndex] = targetItem;
+    reordered[targetIndex] = currentItem;
+
+    const firstValid = contextItems.find((x) => isFiniteOrder(x.sort_order));
+    let cursor = firstValid ? Number(firstValid.sort_order) : 1;
+    const updates = [];
+
+    reordered.forEach((item) => {
+      const origValid = isFiniteOrder(item.sort_order);
+      const nextOrder = origValid && Number(item.sort_order) >= cursor
+        ? Number(item.sort_order)
+        : cursor;
+      cursor = nextOrder + 1;
+      if (!origValid || Number(item.sort_order) !== nextOrder) {
+        updates.push({ key: item[keyCol], sort_order: nextOrder });
+      }
+    });
+
+    if (updates.length === 0) return;
+
+    const busyPatch = {};
+    updates.forEach((u) => {
+      busyPatch[u.key] = true;
+    });
+    setBusyKeys((prev) => ({ ...prev, ...busyPatch }));
+
+    try {
+      for (const u of updates) {
+        const { error } = await supabase
+          .from(tableName)
+          .update({ sort_order: u.sort_order })
+          .eq(keyCol, u.key);
+        if (error) throw error;
+      }
+      triggerSilentSync({ topic: 'all_users' });
+      notify('تم تحديث الترتيب ومزامنة التطبيقات فورياً', 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(`تعذر تبديل الترتيب: ${err.message}`, 'error');
+    } finally {
+      const clearPatch = {};
+      updates.forEach((u) => {
+        clearPatch[u.key] = false;
+      });
+      setBusyKeys((prev) => ({ ...prev, ...clearPatch }));
+    }
+  }
+
+  function openEditModal({ tableName, keyCol, itemKey, titleAr, titleEn, kindLabel }) {
+    setEditModal({
+      tableName,
+      keyCol,
+      itemKey,
+      kindLabel,
+      title_ar: titleAr || '',
+      title_en: titleEn || '',
+      initialAr: titleAr || '',
+      initialEn: titleEn || '',
+    });
+  }
+
+  async function handleSaveEditTitles(e) {
+    e.preventDefault();
+    if (!editModal) return;
+
+    const titleAr = editModal.title_ar.trim();
+    const titleEn = editModal.title_en.trim();
+    if (!titleAr || !titleEn) {
+      notify('يرجى إدخال الاسم بالعربية والإنجليزية', 'error');
+      return;
+    }
+
+    if (titleAr === editModal.initialAr.trim() && titleEn === editModal.initialEn.trim()) {
+      setEditModal(null);
+      return;
+    }
+
+    setEditSaving(true);
+    setBusyKeys((prev) => ({ ...prev, [editModal.itemKey]: true }));
+    try {
+      const { error } = await supabase
+        .from(editModal.tableName)
+        .update({ title_ar: titleAr, title_en: titleEn })
+        .eq(editModal.keyCol, editModal.itemKey);
+      if (error) throw error;
+
+      triggerSilentSync({ topic: 'all_users' });
+      notify('تم تحديث الاسم ومزامنة التطبيقات فورياً', 'success');
+      setEditModal(null);
+      await onRefresh();
+    } catch (err) {
+      notify(`تعذر حفظ الاسم: ${err.message}`, 'error');
+    } finally {
+      setEditSaving(false);
+      setBusyKeys((prev) => ({ ...prev, [editModal.itemKey]: false }));
     }
   }
 
@@ -489,125 +916,14 @@ export function WidgetsTab({
     }
   }
 
-  function renderControlCard({
-    itemKey,
-    titleAr,
-    titleEn,
-    isVisible,
-    isPro,
-    isNew,
-    targetAudience,
-    onPatch,
-  }) {
-    const busy = Boolean(busyKeys[itemKey]);
-    const aud = targetAudience || 'all';
-    const audBadge = getAudienceBadge(aud);
-
-    return (
-      <article key={itemKey} className="glass-panel widget-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <h3 style={{ margin: 0, fontSize: '0.96rem' }}>{titleAr}</h3>
-              {isPro ? (
-                <span className="badge badge-amber">
-                  <Crown size={11} /> Pro
-                </span>
-              ) : (
-                <span className="badge badge-neutral">مجاني</span>
-              )}
-              {isNew && (
-                <span className="badge badge-white">
-                  <Sparkles size={11} /> جديد
-                </span>
-              )}
-              {aud !== 'all' && (
-                <span className={`badge ${audBadge.className}`}>{audBadge.label}</span>
-              )}
-            </div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-              {titleEn}
-            </div>
-            <span className="widget-key-pill">{itemKey}</span>
-          </div>
-
-          {!isVisible && (
-            <span className="badge badge-rose" style={{ alignSelf: 'flex-start' }}>
-              <EyeOff size={11} /> مخفي
-            </span>
-          )}
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 7 }}>
-          <div className="switch-row" style={{ flexDirection: 'column', alignItems: 'center', gap: 6, padding: '8px 6px' }}>
-            <span className="switch-title" style={{ fontSize: '0.74rem' }}>
-              <Eye size={13} color={isVisible ? 'var(--emerald)' : 'var(--text-muted)'} />
-              الظهور
-            </span>
-            <ToggleSwitch
-              checked={isVisible}
-              disabled={busy}
-              tone="emerald"
-              onChange={() => onPatch({ is_visible: !isVisible })}
-              ariaLabel={`ظهور ${titleAr}`}
-            />
-          </div>
-
-          <div className="switch-row" style={{ flexDirection: 'column', alignItems: 'center', gap: 6, padding: '8px 6px' }}>
-            <span className="switch-title" style={{ fontSize: '0.74rem' }}>
-              <Crown size={13} color={isPro ? 'var(--amber)' : 'var(--text-muted)'} />
-              Pro
-            </span>
-            <ToggleSwitch
-              checked={isPro}
-              disabled={busy}
-              tone="amber"
-              onChange={() => onPatch({ is_pro: !isPro })}
-              ariaLabel={`حالة Pro لعنصر ${titleAr}`}
-            />
-          </div>
-
-          <div className="switch-row" style={{ flexDirection: 'column', alignItems: 'center', gap: 6, padding: '8px 6px' }}>
-            <span className="switch-title" style={{ fontSize: '0.74rem' }}>
-              <Sparkles size={13} color={isNew ? '#ffffff' : 'var(--text-muted)'} />
-              جديد
-            </span>
-            <ToggleSwitch
-              checked={isNew}
-              disabled={busy}
-              tone="white"
-              onChange={() => onPatch({ is_new: !isNew })}
-              ariaLabel={`شارة جديد لعنصر ${titleAr}`}
-            />
-          </div>
-        </div>
-
-        <div>
-          <div className="field-hint" style={{ marginBottom: 5 }}>الجمهور المستهدف</div>
-          <div className="audience-mini">
-            {AUDIENCE_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                disabled={busy}
-                className={`audience-mini-btn${aud === opt.value ? ` active-${opt.value}` : ''}`}
-                onClick={() => onPatch({ target_audience: opt.value })}
-              >
-                {opt.shortLabel}
-              </button>
-            ))}
-          </div>
-        </div>
-      </article>
-    );
-  }
-
   return (
     <section>
       <div className="page-header">
         <div className="page-title-group">
           <h1>الويدجيت وأدوات العمق</h1>
-          <p>تحكم فردي في الـ 40 ويدجيت الأصلية، و15 أداة عمق، وبناء ويدجيت JSON ديناميكية عن بُعد</p>
+          <p>
+            تحكم فردي في {widgets.length} ويدجيت أصلية، و{depthTools.length} أداة عمق، وبناء ويدجيت JSON ديناميكية عن بُعد
+          </p>
         </div>
 
         <div className="segmented">
@@ -680,17 +996,40 @@ export function WidgetsTab({
 
           {subTab === 'widgets' && (
             <div className="filter-strip" style={{ marginBottom: 0 }}>
-              {['all', 'analog', 'digital_glass', 'dates', 'weather'].map((cat) => {
-                const count =
-                  cat === 'all'
-                    ? widgets.length
-                    : widgets.filter((w) => w.category === cat).length;
+              <button
+                type="button"
+                className={`chip${selectedCategory === 'all' && !flatOrderView ? ' active' : ''}`}
+                onClick={() => {
+                  setSelectedCategory('all');
+                  setFlatOrderView(false);
+                }}
+              >
+                {WIDGET_CATEGORY_META.all?.label || 'الكل'}
+                <span className="chip-count">({widgets.length})</span>
+              </button>
+              <button
+                type="button"
+                className={`chip${selectedCategory === 'all' && flatOrderView ? ' active' : ''}`}
+                onClick={() => {
+                  setSelectedCategory('all');
+                  setFlatOrderView(true);
+                }}
+              >
+                <ArrowUpDown size={12} />
+                ترتيب المعرض الموحّد
+                <span className="chip-count">({widgets.length})</span>
+              </button>
+              {['analog', 'digital_glass', 'dates', 'weather'].map((cat) => {
+                const count = widgets.filter((w) => w.category === cat).length;
                 return (
                   <button
                     key={cat}
                     type="button"
                     className={`chip${selectedCategory === cat ? ' active' : ''}`}
-                    onClick={() => setSelectedCategory(cat)}
+                    onClick={() => {
+                      setSelectedCategory(cat);
+                      setFlatOrderView(false);
+                    }}
                   >
                     {WIDGET_CATEGORY_META[cat]?.label || cat}
                     <span className="chip-count">({count})</span>
@@ -702,19 +1041,64 @@ export function WidgetsTab({
         </div>
       )}
 
-      {/* Sub-tab 1: 40 Native Home Widgets */}
+      {/* Sub-tab 1: Native Home Widgets */}
       {subTab === 'widgets' &&
         (loading && widgets.length === 0 ? (
           <div className="glass-panel empty-state">
             <Loader2 size={28} className="spinner" />
             <span>جاري تحميل الإعدادات...</span>
           </div>
-        ) : groupedWidgets.length === 0 ? (
+        ) : filteredWidgets.length === 0 ? (
           <div className="glass-panel empty-state">
             <div className="empty-icon">
               <LayoutGrid size={24} />
             </div>
             <strong>لا توجد ويدجيت مطابقة للبحث</strong>
+          </div>
+        ) : flatOrderView && selectedCategory === 'all' ? (
+          <div>
+            <div className="group-divider">
+              <h2>ترتيب المعرض الموحّد (حسب sort_order تصاعدياً)</h2>
+              <span className="badge badge-neutral">{filteredWidgets.length} ويدجيت</span>
+            </div>
+            <div className="cards-grid cols-3">
+              {filteredWidgets.map((w, idx) => (
+                <WidgetControlCard
+                  key={w.widget_key}
+                  itemKey={w.widget_key}
+                  titleAr={w.title_ar}
+                  titleEn={w.title_en}
+                  sortOrder={w.sort_order}
+                  isVisible={w.is_visible}
+                  isPro={w.is_pro}
+                  isNew={w.is_new}
+                  targetAudience={w.target_audience}
+                  busy={Boolean(busyKeys[w.widget_key])}
+                  canMoveUp={idx > 0}
+                  canMoveDown={idx < filteredWidgets.length - 1}
+                  onMoveUp={() =>
+                    swapItemsOrder('widgets_config', 'widget_key', filteredWidgets, idx, 'up')
+                  }
+                  onMoveDown={() =>
+                    swapItemsOrder('widgets_config', 'widget_key', filteredWidgets, idx, 'down')
+                  }
+                  onChangeSortOrder={(nextOrder) =>
+                    updateItemSortOrder('widgets_config', 'widget_key', w.widget_key, nextOrder)
+                  }
+                  onEditTitles={() =>
+                    openEditModal({
+                      tableName: 'widgets_config',
+                      keyCol: 'widget_key',
+                      itemKey: w.widget_key,
+                      titleAr: w.title_ar,
+                      titleEn: w.title_en,
+                      kindLabel: 'الويدجيت',
+                    })
+                  }
+                  onPatch={(patch) => updateWidget(w.widget_key, patch)}
+                />
+              ))}
+            </div>
           </div>
         ) : (
           groupedWidgets.map(([catKey, items]) => (
@@ -724,24 +1108,48 @@ export function WidgetsTab({
                 <span className="badge badge-neutral">{items.length} ويدجيت</span>
               </div>
               <div className="cards-grid cols-3">
-                {items.map((w) =>
-                  renderControlCard({
-                    itemKey: w.widget_key,
-                    titleAr: w.title_ar,
-                    titleEn: w.title_en,
-                    isVisible: w.is_visible,
-                    isPro: w.is_pro,
-                    isNew: w.is_new,
-                    targetAudience: w.target_audience,
-                    onPatch: (patch) => updateWidget(w.widget_key, patch),
-                  }),
-                )}
+                {items.map((w, idx) => (
+                  <WidgetControlCard
+                    key={w.widget_key}
+                    itemKey={w.widget_key}
+                    titleAr={w.title_ar}
+                    titleEn={w.title_en}
+                    sortOrder={w.sort_order}
+                    isVisible={w.is_visible}
+                    isPro={w.is_pro}
+                    isNew={w.is_new}
+                    targetAudience={w.target_audience}
+                    busy={Boolean(busyKeys[w.widget_key])}
+                    canMoveUp={idx > 0}
+                    canMoveDown={idx < items.length - 1}
+                    onMoveUp={() =>
+                      swapItemsOrder('widgets_config', 'widget_key', items, idx, 'up')
+                    }
+                    onMoveDown={() =>
+                      swapItemsOrder('widgets_config', 'widget_key', items, idx, 'down')
+                    }
+                    onChangeSortOrder={(nextOrder) =>
+                      updateItemSortOrder('widgets_config', 'widget_key', w.widget_key, nextOrder)
+                    }
+                    onEditTitles={() =>
+                      openEditModal({
+                        tableName: 'widgets_config',
+                        keyCol: 'widget_key',
+                        itemKey: w.widget_key,
+                        titleAr: w.title_ar,
+                        titleEn: w.title_en,
+                        kindLabel: 'الويدجيت',
+                      })
+                    }
+                    onPatch={(patch) => updateWidget(w.widget_key, patch)}
+                  />
+                ))}
               </div>
             </div>
           ))
         ))}
 
-      {/* Sub-tab 2: 15 Depth Studio Clocks & Tools */}
+      {/* Sub-tab 2: Depth Studio Clocks & Tools */}
       {subTab === 'depth' &&
         (groupedDepth.length === 0 ? (
           <div className="glass-panel empty-state">
@@ -758,18 +1166,42 @@ export function WidgetsTab({
                 <span className="badge badge-white">{items.length} عنصر</span>
               </div>
               <div className="cards-grid cols-3">
-                {items.map((d) =>
-                  renderControlCard({
-                    itemKey: d.tool_key,
-                    titleAr: d.title_ar,
-                    titleEn: d.title_en,
-                    isVisible: d.is_visible,
-                    isPro: d.is_pro,
-                    isNew: d.is_new,
-                    targetAudience: d.target_audience,
-                    onPatch: (patch) => updateDepthTool(d.tool_key, patch),
-                  }),
-                )}
+                {items.map((d, idx) => (
+                  <WidgetControlCard
+                    key={d.tool_key}
+                    itemKey={d.tool_key}
+                    titleAr={d.title_ar}
+                    titleEn={d.title_en}
+                    sortOrder={d.sort_order}
+                    isVisible={d.is_visible}
+                    isPro={d.is_pro}
+                    isNew={d.is_new}
+                    targetAudience={d.target_audience}
+                    busy={Boolean(busyKeys[d.tool_key])}
+                    canMoveUp={idx > 0}
+                    canMoveDown={idx < items.length - 1}
+                    onMoveUp={() =>
+                      swapItemsOrder('depth_tools_config', 'tool_key', items, idx, 'up')
+                    }
+                    onMoveDown={() =>
+                      swapItemsOrder('depth_tools_config', 'tool_key', items, idx, 'down')
+                    }
+                    onChangeSortOrder={(nextOrder) =>
+                      updateItemSortOrder('depth_tools_config', 'tool_key', d.tool_key, nextOrder)
+                    }
+                    onEditTitles={() =>
+                      openEditModal({
+                        tableName: 'depth_tools_config',
+                        keyCol: 'tool_key',
+                        itemKey: d.tool_key,
+                        titleAr: d.title_ar,
+                        titleEn: d.title_en,
+                        kindLabel: 'أداة العمق',
+                      })
+                    }
+                    onPatch={(patch) => updateDepthTool(d.tool_key, patch)}
+                  />
+                ))}
               </div>
             </div>
           ))
@@ -1110,6 +1542,108 @@ export function WidgetsTab({
             onCancel={() => setDeleteDynTarget(null)}
           />
         </>
+      )}
+
+      {/* Edit Display Titles Modal */}
+      {editModal && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (!editSaving) setEditModal(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !editSaving) setEditModal(null);
+          }}
+        >
+          <div
+            className="modal-box"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`تعديل اسم ${editModal.kindLabel}`}
+          >
+            <div className="modal-head">
+              <h2>تعديل اسم {editModal.kindLabel}</h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                disabled={editSaving}
+                onClick={() => setEditModal(null)}
+                aria-label="إغلاق"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditTitles} className="form-grid" style={{ gap: 14 }}>
+              <div>
+                <span className="field-hint" style={{ display: 'block', marginBottom: 4 }}>
+                  المعرّف البرمجي (للمطابقة مع التطبيق):
+                </span>
+                <span className="widget-key-pill">{editModal.itemKey}</span>
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="edit-widget-title-ar">
+                  الاسم بالعربية (title_ar) *
+                </label>
+                <input
+                  id="edit-widget-title-ar"
+                  className="input"
+                  autoFocus
+                  value={editModal.title_ar}
+                  disabled={editSaving}
+                  onChange={(e) =>
+                    setEditModal((prev) => (prev ? { ...prev, title_ar: e.target.value } : prev))
+                  }
+                  placeholder="أدخل الاسم بالعربية"
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="edit-widget-title-en">
+                  الاسم بالإنجليزية (title_en) *
+                </label>
+                <input
+                  id="edit-widget-title-en"
+                  className="input ltr"
+                  value={editModal.title_en}
+                  disabled={editSaving}
+                  onChange={(e) =>
+                    setEditModal((prev) => (prev ? { ...prev, title_en: e.target.value } : prev))
+                  }
+                  placeholder="Enter English title"
+                  required
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9, marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={editSaving}
+                  onClick={() => setEditModal(null)}
+                >
+                  إلغاء
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={editSaving}>
+                  {editSaving ? (
+                    <>
+                      <Loader2 size={15} className="spinner" />
+                      جاري الحفظ...
+                    </>
+                  ) : (
+                    <>
+                      <Save size={15} />
+                      حفظ وتحديث التطبيق
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </section>
   );

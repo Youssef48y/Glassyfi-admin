@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutGrid,
   Layers,
@@ -20,6 +20,11 @@ import {
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
+  ChevronsUp,
+  Menu,
+  ListOrdered,
+  Check,
+  RotateCcw,
 } from 'lucide-react';
 import { supabase, triggerSilentSync } from '../lib/supabase';
 import {
@@ -477,6 +482,212 @@ function WidgetControlCard({
   );
 }
 
+function QuickReorderRow({
+  item,
+  position,
+  totalCount,
+  globalIndex,
+  isDragging,
+  isChanged,
+  saving,
+  onMoveToTop,
+  onMoveToPosition,
+  onNudgeUp,
+  onNudgeDown,
+  onDragHandlePointerDown,
+}) {
+  const [posDraft, setPosDraft] = useState(String(position));
+
+  useEffect(() => {
+    setPosDraft(String(position));
+  }, [position]);
+
+  function commitPosition() {
+    const trimmed = posDraft.trim();
+    if (!trimmed) {
+      setPosDraft(String(position));
+      return;
+    }
+    const parsed = Number.parseInt(trimmed, 10);
+    if (!Number.isFinite(parsed)) {
+      setPosDraft(String(position));
+      return;
+    }
+    const clamped = Math.max(1, Math.min(totalCount, parsed));
+    setPosDraft(String(clamped));
+    if (clamped !== position) {
+      onMoveToPosition(clamped);
+    }
+  }
+
+  return (
+    <div
+      data-quick-key={item.widget_key}
+      className="glass-panel"
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        padding: '10px 12px',
+        borderRadius: 13,
+        borderColor: isDragging
+          ? 'rgba(255, 255, 255, 0.65)'
+          : isChanged
+            ? 'var(--emerald-border)'
+            : 'var(--glass-border)',
+        background: isDragging ? 'var(--bg-card-elevated)' : 'var(--bg-card)',
+        boxShadow: isDragging
+          ? '0 14px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.28)'
+          : 'var(--shadow-card)',
+        transform: isDragging ? 'scale(1.01)' : 'none',
+        transition: isDragging
+          ? 'none'
+          : 'border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: '1 1 220px' }}>
+        <button
+          type="button"
+          disabled={saving}
+          onPointerDown={(e) => onDragHandlePointerDown(e, item.widget_key)}
+          title="اسحب للتحريك للأعلى أو الأسفل"
+          aria-label={`اسحب لإعادة ترتيب ${item.title_ar}`}
+          style={{
+            touchAction: 'none',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+            cursor: saving ? 'not-allowed' : isDragging ? 'grabbing' : 'grab',
+            width: 38,
+            height: 38,
+            borderRadius: 10,
+            border: '1px solid var(--glass-border-strong)',
+            background: isDragging ? '#ffffff' : 'var(--bg-input)',
+            color: isDragging ? '#181a1f' : 'var(--text-primary)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <Menu size={16} />
+        </button>
+
+        <input
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={totalCount}
+          className="input mono"
+          aria-label={`موضع ${item.title_ar}`}
+          value={posDraft}
+          disabled={saving}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setPosDraft(e.target.value)}
+          onBlur={commitPosition}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.currentTarget.blur();
+            } else if (e.key === 'Escape') {
+              setPosDraft(String(position));
+              e.currentTarget.blur();
+            }
+          }}
+          style={{
+            width: 54,
+            height: 36,
+            padding: '4px 6px',
+            fontSize: '0.84rem',
+            fontWeight: 700,
+            textAlign: 'center',
+            borderRadius: 9,
+            flexShrink: 0,
+            borderColor: isChanged ? 'var(--emerald-border)' : undefined,
+          }}
+        />
+
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: '0.9rem', lineHeight: 1.3 }}>{item.title_ar}</strong>
+            {item.is_pro && (
+              <span className="badge badge-amber" style={{ padding: '2px 7px', fontSize: '0.67rem' }}>
+                <Crown size={10} /> Pro
+              </span>
+            )}
+            {!item.is_visible && (
+              <span className="badge badge-rose" style={{ padding: '2px 7px', fontSize: '0.67rem' }}>
+                <EyeOff size={10} /> مخفي
+              </span>
+            )}
+            {isChanged && (
+              <span className="badge badge-emerald" style={{ padding: '2px 7px', fontSize: '0.67rem' }}>
+                معدّل
+              </span>
+            )}
+          </div>
+          <div
+            style={{
+              fontSize: '0.73rem',
+              color: 'var(--text-secondary)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              flexWrap: 'wrap',
+              marginTop: 2,
+            }}
+          >
+            <span>{item.title_en}</span>
+            <span style={{ opacity: 0.45 }}>•</span>
+            <span>{WIDGET_CATEGORY_META[item.category]?.label || item.category}</span>
+            <span style={{ opacity: 0.45 }}>•</span>
+            <span className="mono" style={{ color: 'var(--text-muted)' }}>
+              {item.widget_key}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-icon"
+          style={{ width: 34, height: 34, borderRadius: 9 }}
+          disabled={saving || globalIndex === 0}
+          onClick={onMoveToTop}
+          title="نقل إلى المقدمة (#1)"
+          aria-label={`نقل ${item.title_ar} إلى الموضع رقم 1`}
+        >
+          <ChevronsUp size={15} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary btn-icon"
+          style={{ width: 32, height: 34, borderRadius: 9 }}
+          disabled={saving || globalIndex === 0}
+          onClick={onNudgeUp}
+          title="تحريك خطوة للأعلى"
+          aria-label={`تحريك ${item.title_ar} خطوة للأعلى`}
+        >
+          <ArrowUp size={14} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary btn-icon"
+          style={{ width: 32, height: 34, borderRadius: 9 }}
+          disabled={saving || globalIndex >= totalCount - 1}
+          onClick={onNudgeDown}
+          title="تحريك خطوة للأسفل"
+          aria-label={`تحريك ${item.title_ar} خطوة للأسفل`}
+        >
+          <ArrowDown size={14} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function WidgetsTab({
   widgets,
   depthTools,
@@ -492,6 +703,15 @@ export function WidgetsTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [busyKeys, setBusyKeys] = useState({});
 
+  // Quick Reorder Mode (local-state fast batch reordering)
+  const [quickReorderMode, setQuickReorderMode] = useState(false);
+  const [quickDraft, setQuickDraft] = useState([]);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [draggingKey, setDraggingKey] = useState(null);
+  const quickListRef = useRef(null);
+  const quickDraftRef = useRef([]);
+  const dragMetaRef = useRef({ key: null, pointerId: null, lastY: 0 });
+
   // Title editing modal state (widgets_config & depth_tools_config)
   const [editModal, setEditModal] = useState(null);
   const [editSaving, setEditSaving] = useState(false);
@@ -501,6 +721,108 @@ export function WidgetsTab({
   const [dynSaving, setDynSaving] = useState(false);
   const [deleteDynTarget, setDeleteDynTarget] = useState(null);
   const [deletingDyn, setDeletingDyn] = useState(false);
+
+  useEffect(() => {
+    quickDraftRef.current = quickDraft;
+  }, [quickDraft]);
+
+  useEffect(() => {
+    if (!draggingKey) return undefined;
+
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+
+    function repositionByPointerY(clientY) {
+      const listEl = quickListRef.current;
+      const activeKey = dragMetaRef.current.key;
+      if (!listEl || !activeKey) return;
+
+      const currentDraft = quickDraftRef.current;
+      const dragIdx = currentDraft.findIndex((w) => w.widget_key === activeKey);
+      if (dragIdx === -1) return;
+
+      const rowEls = Array.from(listEl.querySelectorAll('[data-quick-key]'));
+      let targetIdx = dragIdx;
+
+      for (const el of rowEls) {
+        const key = el.getAttribute('data-quick-key');
+        if (!key || key === activeKey) continue;
+        const rowIdx = currentDraft.findIndex((w) => w.widget_key === key);
+        if (rowIdx === -1) continue;
+
+        const rect = el.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+
+        if (rowIdx < dragIdx && clientY < midY) {
+          targetIdx = rowIdx;
+          break;
+        }
+        if (rowIdx > dragIdx && clientY > midY) {
+          targetIdx = rowIdx;
+        }
+      }
+
+      if (targetIdx !== dragIdx) {
+        setQuickDraft((prev) => {
+          const from = prev.findIndex((w) => w.widget_key === activeKey);
+          if (from === -1 || targetIdx < 0 || targetIdx >= prev.length || from === targetIdx) {
+            return prev;
+          }
+          const next = [...prev];
+          const [moved] = next.splice(from, 1);
+          next.splice(targetIdx, 0, moved);
+          quickDraftRef.current = next;
+          return next;
+        });
+      }
+    }
+
+    function onPointerMove(ev) {
+      if (dragMetaRef.current.pointerId !== null && ev.pointerId !== dragMetaRef.current.pointerId) {
+        return;
+      }
+      ev.preventDefault();
+      dragMetaRef.current.lastY = ev.clientY;
+      repositionByPointerY(ev.clientY);
+    }
+
+    function onPointerUp(ev) {
+      if (dragMetaRef.current.pointerId !== null && ev.pointerId !== dragMetaRef.current.pointerId) {
+        return;
+      }
+      dragMetaRef.current = { key: null, pointerId: null, lastY: 0 };
+      setDraggingKey(null);
+    }
+
+    let rafId = 0;
+    const tickAutoScroll = () => {
+      const y = dragMetaRef.current.lastY;
+      let delta = 0;
+      if (y > 0 && y < 86) {
+        delta = -Math.max(4, Math.round((86 - y) / 5));
+      } else if (y > window.innerHeight - 108) {
+        delta = Math.max(4, Math.round((y - (window.innerHeight - 108)) / 5));
+      }
+      if (delta !== 0) {
+        window.scrollBy(0, delta);
+        repositionByPointerY(y);
+      }
+      rafId = window.requestAnimationFrame(tickAutoScroll);
+    };
+    rafId = window.requestAnimationFrame(tickAutoScroll);
+
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      document.body.style.userSelect = prevUserSelect;
+    };
+  }, [draggingKey]);
 
   const jsonValidation = useMemo(() => {
     try {
@@ -516,6 +838,122 @@ export function WidgetsTab({
 
   const sortedWidgets = useMemo(() => sortByOrder(widgets), [widgets]);
   const sortedDepthTools = useMemo(() => sortByOrder(depthTools), [depthTools]);
+
+  const quickChangedRows = useMemo(() => {
+    if (!quickReorderMode) return [];
+    return quickDraft
+      .map((item, idx) => ({ item, nextOrder: idx + 1 }))
+      .filter(
+        ({ item, nextOrder }) =>
+          !isFiniteOrder(item.sort_order) || Number(item.sort_order) !== nextOrder,
+      );
+  }, [quickReorderMode, quickDraft]);
+
+  const quickChangedKeys = useMemo(() => {
+    return new Set(quickChangedRows.map(({ item }) => item.widget_key));
+  }, [quickChangedRows]);
+
+  const visibleQuickEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return quickDraft
+      .map((item, globalIndex) => ({ item, globalIndex }))
+      .filter(({ item }) => {
+        if (!q) return true;
+        return (
+          (item.title_ar || '').toLowerCase().includes(q) ||
+          (item.title_en || '').toLowerCase().includes(q) ||
+          (item.widget_key || '').toLowerCase().includes(q)
+        );
+      });
+  }, [quickDraft, searchQuery]);
+
+  function enterQuickReorderMode() {
+    const initial = [...sortedWidgets];
+    quickDraftRef.current = initial;
+    setQuickDraft(initial);
+    setQuickReorderMode(true);
+    setDraggingKey(null);
+  }
+
+  function cancelQuickReorderMode() {
+    if (quickSaving) return;
+    dragMetaRef.current = { key: null, pointerId: null, lastY: 0 };
+    setQuickReorderMode(false);
+    setQuickDraft([]);
+    setDraggingKey(null);
+  }
+
+  function resetQuickReorderDraft() {
+    if (quickSaving) return;
+    const initial = [...sortedWidgets];
+    quickDraftRef.current = initial;
+    setQuickDraft(initial);
+    setDraggingKey(null);
+  }
+
+  function moveQuickItem(fromIndex, toIndex) {
+    setQuickDraft((prev) => {
+      if (fromIndex < 0 || fromIndex >= prev.length) return prev;
+      const clampedTo = Math.max(0, Math.min(prev.length - 1, toIndex));
+      if (clampedTo === fromIndex) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(clampedTo, 0, moved);
+      quickDraftRef.current = next;
+      return next;
+    });
+  }
+
+  function handleQuickDragStart(e, widgetKey) {
+    if (quickSaving) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    dragMetaRef.current = {
+      key: widgetKey,
+      pointerId: e.pointerId,
+      lastY: e.clientY,
+    };
+    setDraggingKey(widgetKey);
+  }
+
+  async function handleSaveQuickOrder() {
+    if (quickSaving) return;
+    if (quickChangedRows.length === 0) {
+      setQuickReorderMode(false);
+      setQuickDraft([]);
+      setDraggingKey(null);
+      notify('الترتيب مطابق بالفعل ولا توجد تغييرات للحفظ', 'info');
+      return;
+    }
+
+    setQuickSaving(true);
+    try {
+      const results = await Promise.all(
+        quickChangedRows.map(({ item, nextOrder }) =>
+          supabase
+            .from('widgets_config')
+            .update({ sort_order: nextOrder })
+            .eq('widget_key', item.widget_key),
+        ),
+      );
+      const firstErr = results.find((r) => r.error)?.error;
+      if (firstErr) throw firstErr;
+
+      triggerSilentSync({ topic: 'all_users' });
+      notify(
+        `تم حفظ الترتيب الجديد (${quickChangedRows.length} ويدجيت) ومزامنة التطبيقات فورياً`,
+        'success',
+      );
+      setQuickReorderMode(false);
+      setQuickDraft([]);
+      setDraggingKey(null);
+      await onRefresh();
+    } catch (err) {
+      notify(`تعذر حفظ الترتيب: ${err.message}`, 'error');
+    } finally {
+      setQuickSaving(false);
+    }
+  }
 
   // Filtered Home Widgets (sorted by sort_order ascending)
   const filteredWidgets = useMemo(() => {
@@ -967,7 +1405,9 @@ export function WidgetsTab({
                 className="input"
                 placeholder={
                   subTab === 'widgets'
-                    ? 'ابحث باسم الويدجيت أو المعرّف (مثل analog_thuluth)...'
+                    ? quickReorderMode
+                      ? 'ابحث للوصول السريع لويدجيت أثناء الترتيب...'
+                      : 'ابحث باسم الويدجيت أو المعرّف (مثل analog_thuluth)...'
                     : 'ابحث باسم الأداة أو الساعة (مثل tool_magic_depth)...'
                 }
                 value={searchQuery}
@@ -975,26 +1415,75 @@ export function WidgetsTab({
               />
             </div>
 
-            <div className="filter-strip" style={{ marginBottom: 0 }}>
-              {[
-                { id: 'all_filter', label: 'كل الجماهير' },
-                { id: 'all', label: 'الكل' },
-                { id: 'lab', label: 'مختبر' },
-                { id: 'dev', label: 'مطورين' },
-              ].map((aud) => (
+            {subTab === 'widgets' && quickReorderMode ? (
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <span className="field-hint" style={{ fontSize: '0.78rem' }}>
+                  اسحب من <strong style={{ color: 'var(--text-primary)' }}>☰</strong> أو اكتب الموضع{' '}
+                  <span className="mono">(1..{quickDraft.length})</span> أو اضغط{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>⏫</strong> للمقدمة
+                </span>
                 <button
-                  key={aud.id}
                   type="button"
-                  className={`chip${audienceFilter === aud.id ? ' active' : ''}`}
-                  onClick={() => setAudienceFilter(aud.id)}
+                  className="btn btn-primary btn-sm"
+                  disabled={quickSaving}
+                  onClick={cancelQuickReorderMode}
                 >
-                  {aud.label}
+                  <ListOrdered size={15} />
+                  ترتيب سريع (مفعّل)
                 </button>
-              ))}
-            </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <div className="filter-strip" style={{ marginBottom: 0 }}>
+                  {[
+                    { id: 'all_filter', label: 'كل الجماهير' },
+                    { id: 'all', label: 'الكل' },
+                    { id: 'lab', label: 'مختبر' },
+                    { id: 'dev', label: 'مطورين' },
+                  ].map((aud) => (
+                    <button
+                      key={aud.id}
+                      type="button"
+                      className={`chip${audienceFilter === aud.id ? ' active' : ''}`}
+                      onClick={() => setAudienceFilter(aud.id)}
+                    >
+                      {aud.label}
+                    </button>
+                  ))}
+                </div>
+
+                {subTab === 'widgets' && (
+                  <button
+                    type="button"
+                    className="btn btn-accent btn-sm"
+                    disabled={loading || sortedWidgets.length === 0}
+                    onClick={enterQuickReorderMode}
+                  >
+                    <ListOrdered size={15} />
+                    ترتيب سريع
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          {subTab === 'widgets' && (
+          {subTab === 'widgets' && !quickReorderMode && (
             <div className="filter-strip" style={{ marginBottom: 0 }}>
               <button
                 type="button"
@@ -1043,7 +1532,60 @@ export function WidgetsTab({
 
       {/* Sub-tab 1: Native Home Widgets */}
       {subTab === 'widgets' &&
-        (loading && widgets.length === 0 ? (
+        (quickReorderMode ? (
+          visibleQuickEntries.length === 0 ? (
+            <div className="glass-panel empty-state">
+              <div className="empty-icon">
+                <LayoutGrid size={24} />
+              </div>
+              <strong>لا توجد ويدجيت مطابقة للبحث في وضع الترتيب السريع</strong>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSearchQuery('')}
+              >
+                عرض جميع الويدجيت ({quickDraft.length})
+              </button>
+            </div>
+          ) : (
+            <div style={{ paddingBottom: 96 }}>
+              <div className="group-divider">
+                <h2>
+                  وضع الترتيب السريع للمعرض ({visibleQuickEntries.length}
+                  {visibleQuickEntries.length !== quickDraft.length ? ` من ${quickDraft.length}` : ''})
+                </h2>
+                <span className="badge badge-neutral">
+                  {quickChangedRows.length > 0
+                    ? `${quickChangedRows.length} تعديل بانتظار الحفظ`
+                    : 'ترتيب فوري بدون تأخير'}
+                </span>
+              </div>
+
+              <div
+                ref={quickListRef}
+                style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+              >
+                {visibleQuickEntries.map(({ item, globalIndex }) => (
+                  <QuickReorderRow
+                    key={item.widget_key}
+                    item={item}
+                    position={globalIndex + 1}
+                    totalCount={quickDraft.length}
+                    globalIndex={globalIndex}
+                    isDragging={draggingKey === item.widget_key}
+                    isChanged={quickChangedKeys.has(item.widget_key)}
+                    saving={quickSaving}
+                    onMoveToTop={() => moveQuickItem(globalIndex, 0)}
+                    onMoveToPosition={(targetPos) => moveQuickItem(globalIndex, targetPos - 1)}
+                    onNudgeUp={() => moveQuickItem(globalIndex, globalIndex - 1)}
+                    onNudgeDown={() => moveQuickItem(globalIndex, globalIndex + 1)}
+                    onDragHandlePointerDown={handleQuickDragStart}
+                  />
+                ))}
+              </div>
+            </div>
+          )
+        ) : loading && widgets.length === 0 ? (
           <div className="glass-panel empty-state">
             <Loader2 size={28} className="spinner" />
             <span>جاري تحميل الإعدادات...</span>
@@ -1642,6 +2184,65 @@ export function WidgetsTab({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Sticky Batch Save Bar for Quick Reorder Mode */}
+      {subTab === 'widgets' && quickReorderMode && (
+        <div className="bulk-action-bar" role="region" aria-label="شريط حفظ الترتيب السريع">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
+            <span className="badge badge-white" style={{ padding: '5px 10px', fontSize: '0.76rem' }}>
+              <ListOrdered size={13} />
+              ترتيب سريع ({quickDraft.length})
+            </span>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+              {quickChangedRows.length > 0
+                ? `${quickChangedRows.length} ويدجيت تغيّر موضعها — جاهز للحفظ دفعة واحدة`
+                : 'اسحب ☰ أو اكتب رقم الموضع أو اضغط ⏫ ثم احفظ الترتيب'}
+            </span>
+          </div>
+
+          <div className="bulk-action-bar-actions">
+            {quickChangedRows.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={quickSaving}
+                onClick={resetQuickReorderDraft}
+              >
+                <RotateCcw size={14} />
+                تراجع عن الكل
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={quickSaving}
+              onClick={cancelQuickReorderMode}
+            >
+              <X size={14} />
+              إلغاء
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={quickSaving}
+              onClick={handleSaveQuickOrder}
+            >
+              {quickSaving ? (
+                <>
+                  <Loader2 size={14} className="spinner" />
+                  جاري الحفظ...
+                </>
+              ) : (
+                <>
+                  <Check size={14} />
+                  حفظ الترتيب
+                  {quickChangedRows.length > 0 ? ` (${quickChangedRows.length})` : ''}
+                </>
+              )}
+            </button>
           </div>
         </div>
       )}

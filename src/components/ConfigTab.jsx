@@ -29,6 +29,9 @@ import {
   Upload,
   Pin,
   Link2,
+  LayoutGrid,
+  Flame,
+  Check,
 } from 'lucide-react';
 import {
   supabase,
@@ -148,12 +151,34 @@ const UPDATE_AUDIENCE_OPTIONS = [
   },
 ];
 
+const DEFAULT_GALLERY_TAB_OPTIONS = [
+  {
+    value: 'most_used',
+    label: 'الأكثر استخداماً',
+    desc: 'يفتح المعرض على أكثر الويدجيت استخداماً والمثبّتة أولاً',
+    icon: Flame,
+  },
+  {
+    value: 'all',
+    label: 'الكل',
+    desc: 'يفتح المعرض على جميع الويدجيت حسب الترتيب العام (sort_order)',
+    icon: LayoutGrid,
+  },
+  {
+    value: 'new',
+    label: 'جديد',
+    desc: 'يفتح المعرض على أحدث الويدجيت المعلّمة بشارة "جديد"',
+    icon: Sparkles,
+  },
+];
+
 const DEFAULT_CONFIG = {
   latest_version_code: 1,
   latest_version_name: '1.0.0',
   min_supported_version_code: 1,
   is_force_update: false,
   update_target_audience: 'all',
+  default_gallery_tab: 'most_used',
   update_url: '',
   update_changelog_ar: '',
   maintenance_mode: false,
@@ -197,6 +222,7 @@ export function ConfigTab({
   const [form, setForm] = useState(DEFAULT_CONFIG);
   const [initialTerms, setInitialTerms] = useState('');
   const [saving, setSaving] = useState(false);
+  const [savingGalleryTab, setSavingGalleryTab] = useState(false);
 
   // Smart GitHub Releases Fetch & Auto-Push on Save
   const [fetchingRelease, setFetchingRelease] = useState(false);
@@ -267,6 +293,11 @@ export function ConfigTab({
         )
           ? config.update_target_audience
           : 'all',
+        default_gallery_tab: ['most_used', 'all', 'new'].includes(
+          config.default_gallery_tab,
+        )
+          ? config.default_gallery_tab
+          : 'most_used',
         update_url: config.update_url ?? '',
         update_changelog_ar: vLog,
         maintenance_mode: Boolean(config.maintenance_mode),
@@ -410,6 +441,12 @@ export function ConfigTab({
         ? form.update_target_audience
         : 'all';
 
+      const safeDefaultGalleryTab = ['most_used', 'all', 'new'].includes(
+        form.default_gallery_tab,
+      )
+        ? form.default_gallery_tab
+        : 'most_used';
+
       const payload = {
         id: 1,
         latest_version_code: Math.max(1, Number(form.latest_version_code) || 1),
@@ -420,6 +457,7 @@ export function ConfigTab({
         ),
         is_force_update: Boolean(form.is_force_update),
         update_target_audience: safeUpdateAudience,
+        default_gallery_tab: safeDefaultGalleryTab,
         update_url: form.update_url.trim(),
         update_changelog_ar: form.update_changelog_ar.trim(),
         maintenance_mode: Boolean(form.maintenance_mode),
@@ -506,6 +544,36 @@ export function ConfigTab({
       notify(`تعذر حفظ الإعدادات: ${err.message}`, 'error');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSaveDefaultGalleryTab(overrideTab = null) {
+    const candidate = overrideTab ?? form.default_gallery_tab;
+    const safeTab = ['most_used', 'all', 'new'].includes(candidate)
+      ? candidate
+      : 'most_used';
+
+    setSavingGalleryTab(true);
+    try {
+      const { error } = await supabase
+        .from('app_config')
+        .update({ default_gallery_tab: safeTab })
+        .eq('id', 1);
+      if (error) throw error;
+
+      triggerSilentSync({ topic: 'all_users' });
+      const meta =
+        DEFAULT_GALLERY_TAB_OPTIONS.find((opt) => opt.value === safeTab) ||
+        DEFAULT_GALLERY_TAB_OPTIONS[0];
+      notify(
+        `تم حفظ القسم الافتراضي لمعرض الويدجيت (${meta.label}) ومزامنة التطبيقات فورياً`,
+        'success',
+      );
+      await onRefresh();
+    } catch (err) {
+      notify(`تعذر حفظ القسم الافتراضي للمعرض: ${err.message}`, 'error');
+    } finally {
+      setSavingGalleryTab(false);
     }
   }
 
@@ -1245,6 +1313,113 @@ export function ConfigTab({
               </div>
             </div>
           </div>
+
+          {/* Default Widget Gallery Tab Card */}
+          {(() => {
+            const activeGalleryOpt =
+              DEFAULT_GALLERY_TAB_OPTIONS.find(
+                (o) => o.value === form.default_gallery_tab,
+              ) || DEFAULT_GALLERY_TAB_OPTIONS[0];
+            const savedGalleryTab = ['most_used', 'all', 'new'].includes(
+              config?.default_gallery_tab,
+            )
+              ? config.default_gallery_tab
+              : 'most_used';
+            const galleryTabDirty = form.default_gallery_tab !== savedGalleryTab;
+
+            return (
+              <div className="glass-panel section-card">
+                <div className="section-heading">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <LayoutGrid size={18} color="var(--amber)" />
+                    القسم الافتراضي لمعرض الويدجيت
+                  </span>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                    <span className="badge badge-neutral mono">
+                      {form.default_gallery_tab}
+                    </span>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${galleryTabDirty ? 'btn-primary' : 'btn-secondary'}`}
+                      disabled={savingGalleryTab || saving}
+                      onClick={() => handleSaveDefaultGalleryTab()}
+                    >
+                      {savingGalleryTab ? (
+                        <>
+                          <Loader2 size={14} className="spinner" />
+                          جاري الحفظ...
+                        </>
+                      ) : galleryTabDirty ? (
+                        <>
+                          <Save size={14} />
+                          حفظ ومزامنة القسم
+                        </>
+                      ) : (
+                        <>
+                          <Check size={14} />
+                          محفوظ ومزامَن
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="field" style={{ marginBottom: 10 }}>
+                  <span className="field-label">
+                    اختر التبويب الذي يُفتح عليه معرض الويدجيت تلقائياً داخل التطبيق
+                  </span>
+                  <div
+                    className="segmented"
+                    role="radiogroup"
+                    aria-label="القسم الافتراضي لمعرض الويدجيت"
+                    style={{ width: 'fit-content', maxWidth: '100%' }}
+                  >
+                    {DEFAULT_GALLERY_TAB_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      const isActive = form.default_gallery_tab === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={isActive}
+                          className={`segmented-btn${isActive ? ' active' : ''}`}
+                          disabled={savingGalleryTab || saving}
+                          onClick={() =>
+                            setForm((p) => ({ ...p, default_gallery_tab: opt.value }))
+                          }
+                        >
+                          <Icon size={14} />
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div
+                  className="glass-subcard"
+                  style={{
+                    padding: '9px 12px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    fontSize: '0.78rem',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <span>{activeGalleryOpt.desc}</span>
+                  <span className="field-hint">
+                    تُحفظ القيمة في <code className="mono">app_config.default_gallery_tab</code> وترسل{' '}
+                    <code className="mono">silent_sync</code> فوراً
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Telegram Publisher Card (APK / Text Post / Photo + Post / Video + Post) */}
           <div className="glass-panel section-card">

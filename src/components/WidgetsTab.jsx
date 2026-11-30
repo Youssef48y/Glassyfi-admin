@@ -25,6 +25,8 @@ import {
   ListOrdered,
   Check,
   RotateCcw,
+  Star,
+  Flame,
 } from 'lucide-react';
 import { supabase, triggerSilentSync } from '../lib/supabase';
 import {
@@ -42,6 +44,11 @@ function isFiniteOrder(value) {
   return value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
 }
 
+function getUsageCount(item) {
+  const parsed = Number(item?.usage_count);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
+}
+
 function sortByOrder(list) {
   return list
     .map((item, idx) => ({ item, idx }))
@@ -51,6 +58,27 @@ function sortByOrder(list) {
       if (aValid && bValid) {
         const diff = Number(a.item.sort_order) - Number(b.item.sort_order);
         if (diff !== 0) return diff;
+      } else if (aValid !== bValid) {
+        return aValid ? -1 : 1;
+      }
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.item);
+}
+
+function sortMostUsed(list) {
+  return list
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => {
+      const pinDiff = Number(Boolean(b.item.pinned_most_used)) - Number(Boolean(a.item.pinned_most_used));
+      if (pinDiff !== 0) return pinDiff;
+      const usageDiff = getUsageCount(b.item) - getUsageCount(a.item);
+      if (usageDiff !== 0) return usageDiff;
+      const aValid = isFiniteOrder(a.item.sort_order);
+      const bValid = isFiniteOrder(b.item.sort_order);
+      if (aValid && bValid) {
+        const orderDiff = Number(a.item.sort_order) - Number(b.item.sort_order);
+        if (orderDiff !== 0) return orderDiff;
       } else if (aValid !== bValid) {
         return aValid ? -1 : 1;
       }
@@ -266,19 +294,32 @@ function WidgetControlCard({
   busy,
   canMoveUp,
   canMoveDown,
+  showOrderArrows = true,
+  showMostUsedControls = false,
+  usageCount = 0,
+  pinnedMostUsed = false,
+  mostUsedRank = null,
   onMoveUp,
   onMoveDown,
   onChangeSortOrder,
+  onTogglePinnedMostUsed,
+  onChangeUsageCount,
   onEditTitles,
   onPatch,
 }) {
   const [orderDraft, setOrderDraft] = useState(
     isFiniteOrder(sortOrder) ? String(sortOrder) : '',
   );
+  const safeUsageCount = Math.max(0, Number.parseInt(usageCount ?? 0, 10) || 0);
+  const [usageDraft, setUsageDraft] = useState(String(safeUsageCount));
 
   useEffect(() => {
     setOrderDraft(isFiniteOrder(sortOrder) ? String(sortOrder) : '');
   }, [sortOrder]);
+
+  useEffect(() => {
+    setUsageDraft(String(safeUsageCount));
+  }, [safeUsageCount]);
 
   function commitSortOrder() {
     const trimmed = orderDraft.trim();
@@ -297,15 +338,49 @@ function WidgetControlCard({
     onChangeSortOrder(parsed);
   }
 
+  function commitUsageCount() {
+    const trimmed = usageDraft.trim();
+    if (!trimmed) {
+      setUsageDraft(String(safeUsageCount));
+      return;
+    }
+    const parsed = Number.parseInt(trimmed, 10);
+    if (!Number.isFinite(parsed)) {
+      setUsageDraft(String(safeUsageCount));
+      return;
+    }
+    const clamped = Math.max(0, parsed);
+    setUsageDraft(String(clamped));
+    if (clamped === safeUsageCount) {
+      return;
+    }
+    onChangeUsageCount?.(clamped);
+  }
+
   const aud = targetAudience || 'all';
   const audBadge = getAudienceBadge(aud);
 
   return (
-    <article className="glass-panel widget-card">
+    <article
+      className="glass-panel widget-card"
+      style={
+        showMostUsedControls && pinnedMostUsed
+          ? { borderColor: 'var(--amber-border)' }
+          : undefined
+      }
+    >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <h3 style={{ margin: 0, fontSize: '0.96rem' }}>{titleAr}</h3>
+            {showMostUsedControls && mostUsedRank !== null && mostUsedRank <= 10 && (
+              <span
+                className="badge badge-emerald mono"
+                title={`المركز #${mostUsedRank} ضمن أفضل 10 في قسم الأكثر استخداماً`}
+              >
+                Top #{mostUsedRank}
+              </span>
+            )}
             {isPro ? (
               <span className="badge badge-amber">
                 <Crown size={11} /> Pro
@@ -316,6 +391,14 @@ function WidgetControlCard({
             {isNew && (
               <span className="badge badge-white">
                 <Sparkles size={11} /> جديد
+              </span>
+            )}
+            {showMostUsedControls && (
+              <span
+                className={`badge ${safeUsageCount > 0 ? 'badge-sky' : 'badge-neutral'} mono`}
+                title={`عدد مرات الاستخدام الحي: ${safeUsageCount}`}
+              >
+                <Flame size={11} /> {safeUsageCount.toLocaleString('en-US')}
               </span>
             )}
             {aud !== 'all' && (
@@ -340,8 +423,12 @@ function WidgetControlCard({
             style={{ width: 30, height: 30 }}
             disabled={busy}
             onClick={onEditTitles}
-            title="تعديل الاسم العربي والإنجليزي"
-            aria-label={`تعديل اسم ${titleAr}`}
+            title={
+              showMostUsedControls
+                ? 'تعديل الاسم وعداد الاستخدام'
+                : 'تعديل الاسم العربي والإنجليزي'
+            }
+            aria-label={`تعديل ${titleAr}`}
           >
             <Pencil size={13} />
           </button>
@@ -392,31 +479,105 @@ function WidgetControlCard({
           />
         </div>
 
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <button
-            type="button"
-            className="btn btn-secondary btn-icon"
-            style={{ width: 28, height: 28, borderRadius: 8 }}
-            disabled={busy || !canMoveUp}
-            onClick={onMoveUp}
-            title="تقديم للأمام (أعلى)"
-            aria-label={`تقديم ${titleAr} للأمام`}
-          >
-            <ArrowUp size={13} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-icon"
-            style={{ width: 28, height: 28, borderRadius: 8 }}
-            disabled={busy || !canMoveDown}
-            onClick={onMoveDown}
-            title="تأخير للخلف (أسفل)"
-            aria-label={`تأخير ${titleAr} للخلف`}
-          >
-            <ArrowDown size={13} />
-          </button>
-        </div>
+        {showOrderArrows ? (
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              style={{ width: 28, height: 28, borderRadius: 8 }}
+              disabled={busy || !canMoveUp}
+              onClick={onMoveUp}
+              title="تقديم للأمام (أعلى)"
+              aria-label={`تقديم ${titleAr} للأمام`}
+            >
+              <ArrowUp size={13} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              style={{ width: 28, height: 28, borderRadius: 8 }}
+              disabled={busy || !canMoveDown}
+              onClick={onMoveDown}
+              title="تأخير للخلف (أسفل)"
+              aria-label={`تأخير ${titleAr} للخلف`}
+            >
+              <ArrowDown size={13} />
+            </button>
+          </div>
+        ) : (
+          <span className="field-hint" style={{ fontSize: '0.7rem' }}>
+            مرتّب حسب الأكثر استخداماً
+          </span>
+        )}
       </div>
+
+      {/* Most Used Curation Bar (Pin toggle + inline editable usage_count) */}
+      {showMostUsedControls && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: '6px 9px',
+            borderRadius: 10,
+            background: pinnedMostUsed ? 'var(--amber-soft)' : 'var(--glass-bg-soft)',
+            border: `1px solid ${pinnedMostUsed ? 'var(--amber-border)' : 'var(--glass-border)'}`,
+          }}
+        >
+          <button
+            type="button"
+            className={`quick-toggle-pill${pinnedMostUsed ? ' active-amber' : ''}`}
+            style={{ padding: '4px 8px', fontSize: '0.71rem' }}
+            disabled={busy}
+            onClick={() => onTogglePinnedMostUsed?.(!pinnedMostUsed)}
+            title={
+              pinnedMostUsed
+                ? 'إلغاء التثبيت من الأكثر استخداماً'
+                : 'تثبيت في الأكثر استخداماً'
+            }
+            aria-pressed={pinnedMostUsed}
+          >
+            <Star size={12} fill={pinnedMostUsed ? 'currentColor' : 'none'} />
+            {pinnedMostUsed ? 'مثبّت في الأكثر استخداماً' : 'تثبيت في الأكثر استخداماً'}
+          </button>
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span className="field-hint" style={{ fontSize: '0.72rem' }}>
+              الاستخدام:
+            </span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              className="input mono"
+              aria-label={`عدد استخدامات ${titleAr}`}
+              value={usageDraft}
+              disabled={busy}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setUsageDraft(e.target.value)}
+              onBlur={commitUsageCount}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  setUsageDraft(String(safeUsageCount));
+                  e.currentTarget.blur();
+                }
+              }}
+              style={{
+                width: 66,
+                padding: '3px 7px',
+                fontSize: '0.76rem',
+                textAlign: 'center',
+                borderRadius: 8,
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 7 }}>
         <div className="switch-row" style={{ flexDirection: 'column', alignItems: 'center', gap: 6, padding: '8px 6px' }}>
@@ -616,6 +777,16 @@ function QuickReorderRow({
                 <Crown size={10} /> Pro
               </span>
             )}
+            {item.pinned_most_used && (
+              <span className="badge badge-amber" style={{ padding: '2px 7px', fontSize: '0.67rem' }}>
+                <Star size={10} fill="currentColor" /> مثبّت
+              </span>
+            )}
+            {getUsageCount(item) > 0 && (
+              <span className="badge badge-sky mono" style={{ padding: '2px 7px', fontSize: '0.67rem' }}>
+                <Flame size={10} /> {getUsageCount(item).toLocaleString('en-US')}
+              </span>
+            )}
             {!item.is_visible && (
               <span className="badge badge-rose" style={{ padding: '2px 7px', fontSize: '0.67rem' }}>
                 <EyeOff size={10} /> مخفي
@@ -698,7 +869,7 @@ export function WidgetsTab({
 }) {
   const [subTab, setSubTab] = useState('widgets'); // 'widgets' | 'depth' | 'dynamic'
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [flatOrderView, setFlatOrderView] = useState(false);
+  const [galleryView, setGalleryView] = useState('grouped'); // 'grouped' | 'flat_order' | 'most_used'
   const [audienceFilter, setAudienceFilter] = useState('all_filter');
   const [searchQuery, setSearchQuery] = useState('');
   const [busyKeys, setBusyKeys] = useState({});
@@ -988,6 +1159,26 @@ export function WidgetsTab({
     });
   }, [filteredWidgets]);
 
+  const pinnedMostUsedCount = useMemo(
+    () => widgets.filter((w) => Boolean(w.pinned_most_used)).length,
+    [widgets],
+  );
+
+  // Live Top-10 ranking across visible widgets (pinned first, then usage_count DESC, then sort_order ASC)
+  const mostUsedRankMap = useMemo(() => {
+    const visibleRanked = sortMostUsed(widgets.filter((w) => w.is_visible !== false));
+    const map = new Map();
+    visibleRanked.forEach((w, idx) => {
+      map.set(w.widget_key, idx + 1);
+    });
+    return map;
+  }, [widgets]);
+
+  const mostUsedWidgets = useMemo(
+    () => sortMostUsed(filteredWidgets),
+    [filteredWidgets],
+  );
+
   // Filtered Depth Studio Clocks & Tools (sorted by sort_order ascending)
   const filteredDepth = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1032,6 +1223,48 @@ export function WidgetsTab({
       await onRefresh();
     } catch (err) {
       notify(`تعذر تحديث الويدجيت: ${err.message}`, 'error');
+    } finally {
+      setBusyKeys((prev) => ({ ...prev, [widgetKey]: false }));
+    }
+  }
+
+  async function toggleWidgetPinnedMostUsed(widgetKey, titleAr, nextPinned) {
+    setBusyKeys((prev) => ({ ...prev, [widgetKey]: true }));
+    try {
+      const { error } = await supabase
+        .from('widgets_config')
+        .update({ pinned_most_used: Boolean(nextPinned) })
+        .eq('widget_key', widgetKey);
+      if (error) throw error;
+      triggerSilentSync({ topic: 'all_users' });
+      notify(
+        nextPinned
+          ? `تم تثبيت "${titleAr}" في قسم الأكثر استخداماً ومزامنة التطبيقات`
+          : `تم إلغاء تثبيت "${titleAr}" من قسم الأكثر استخداماً`,
+        'success',
+      );
+      await onRefresh();
+    } catch (err) {
+      notify(`تعذر تحديث التثبيت في الأكثر استخداماً: ${err.message}`, 'error');
+    } finally {
+      setBusyKeys((prev) => ({ ...prev, [widgetKey]: false }));
+    }
+  }
+
+  async function updateWidgetUsageCount(widgetKey, nextCount) {
+    const safeCount = Math.max(0, Number.parseInt(nextCount, 10) || 0);
+    setBusyKeys((prev) => ({ ...prev, [widgetKey]: true }));
+    try {
+      const { error } = await supabase
+        .from('widgets_config')
+        .update({ usage_count: safeCount })
+        .eq('widget_key', widgetKey);
+      if (error) throw error;
+      triggerSilentSync({ topic: 'all_users' });
+      notify(`تم تحديث عداد الاستخدام إلى ${safeCount} ومزامنة التطبيقات فورياً`, 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(`تعذر تحديث عداد الاستخدام: ${err.message}`, 'error');
     } finally {
       setBusyKeys((prev) => ({ ...prev, [widgetKey]: false }));
     }
@@ -1171,16 +1404,34 @@ export function WidgetsTab({
     }
   }
 
-  function openEditModal({ tableName, keyCol, itemKey, titleAr, titleEn, kindLabel }) {
+  function openEditModal({
+    tableName,
+    keyCol,
+    itemKey,
+    titleAr,
+    titleEn,
+    kindLabel,
+    usageCount = null,
+    pinnedMostUsed = false,
+  }) {
+    const supportsMostUsed = tableName === 'widgets_config';
+    const initialUsage = supportsMostUsed
+      ? Math.max(0, Number.parseInt(usageCount ?? 0, 10) || 0)
+      : 0;
     setEditModal({
       tableName,
       keyCol,
       itemKey,
       kindLabel,
+      supportsMostUsed,
       title_ar: titleAr || '',
       title_en: titleEn || '',
+      usage_count: String(initialUsage),
+      pinned_most_used: Boolean(pinnedMostUsed),
       initialAr: titleAr || '',
       initialEn: titleEn || '',
+      initialUsage,
+      initialPinned: Boolean(pinnedMostUsed),
     });
   }
 
@@ -1195,26 +1446,53 @@ export function WidgetsTab({
       return;
     }
 
-    if (titleAr === editModal.initialAr.trim() && titleEn === editModal.initialEn.trim()) {
+    const parsedUsage = editModal.supportsMostUsed
+      ? Math.max(0, Number.parseInt(String(editModal.usage_count).trim(), 10) || 0)
+      : 0;
+    const nextPinned = editModal.supportsMostUsed
+      ? Boolean(editModal.pinned_most_used)
+      : false;
+
+    const titlesChanged =
+      titleAr !== editModal.initialAr.trim() || titleEn !== editModal.initialEn.trim();
+    const mostUsedChanged =
+      editModal.supportsMostUsed &&
+      (parsedUsage !== editModal.initialUsage || nextPinned !== editModal.initialPinned);
+
+    if (!titlesChanged && !mostUsedChanged) {
       setEditModal(null);
       return;
     }
+
+    const updatePayload = editModal.supportsMostUsed
+      ? {
+          title_ar: titleAr,
+          title_en: titleEn,
+          usage_count: parsedUsage,
+          pinned_most_used: nextPinned,
+        }
+      : { title_ar: titleAr, title_en: titleEn };
 
     setEditSaving(true);
     setBusyKeys((prev) => ({ ...prev, [editModal.itemKey]: true }));
     try {
       const { error } = await supabase
         .from(editModal.tableName)
-        .update({ title_ar: titleAr, title_en: titleEn })
+        .update(updatePayload)
         .eq(editModal.keyCol, editModal.itemKey);
       if (error) throw error;
 
       triggerSilentSync({ topic: 'all_users' });
-      notify('تم تحديث الاسم ومزامنة التطبيقات فورياً', 'success');
+      notify(
+        editModal.supportsMostUsed
+          ? 'تم تحديث بيانات الويدجيت ومزامنة التطبيقات فورياً'
+          : 'تم تحديث الاسم ومزامنة التطبيقات فورياً',
+        'success',
+      );
       setEditModal(null);
       await onRefresh();
     } catch (err) {
-      notify(`تعذر حفظ الاسم: ${err.message}`, 'error');
+      notify(`تعذر حفظ التعديلات: ${err.message}`, 'error');
     } finally {
       setEditSaving(false);
       setBusyKeys((prev) => ({ ...prev, [editModal.itemKey]: false }));
@@ -1487,10 +1765,10 @@ export function WidgetsTab({
             <div className="filter-strip" style={{ marginBottom: 0 }}>
               <button
                 type="button"
-                className={`chip${selectedCategory === 'all' && !flatOrderView ? ' active' : ''}`}
+                className={`chip${selectedCategory === 'all' && galleryView === 'grouped' ? ' active' : ''}`}
                 onClick={() => {
                   setSelectedCategory('all');
-                  setFlatOrderView(false);
+                  setGalleryView('grouped');
                 }}
               >
                 {WIDGET_CATEGORY_META.all?.label || 'الكل'}
@@ -1498,10 +1776,24 @@ export function WidgetsTab({
               </button>
               <button
                 type="button"
-                className={`chip${selectedCategory === 'all' && flatOrderView ? ' active' : ''}`}
+                className={`chip${selectedCategory === 'all' && galleryView === 'most_used' ? ' active' : ''}`}
                 onClick={() => {
                   setSelectedCategory('all');
-                  setFlatOrderView(true);
+                  setGalleryView('most_used');
+                }}
+              >
+                <Flame size={12} />
+                الأكثر استخداماً
+                <span className="chip-count">
+                  ({pinnedMostUsedCount > 0 ? `${pinnedMostUsedCount} مثبّت` : 'Top 10'})
+                </span>
+              </button>
+              <button
+                type="button"
+                className={`chip${selectedCategory === 'all' && galleryView === 'flat_order' ? ' active' : ''}`}
+                onClick={() => {
+                  setSelectedCategory('all');
+                  setGalleryView('flat_order');
                 }}
               >
                 <ArrowUpDown size={12} />
@@ -1517,7 +1809,7 @@ export function WidgetsTab({
                     className={`chip${selectedCategory === cat ? ' active' : ''}`}
                     onClick={() => {
                       setSelectedCategory(cat);
-                      setFlatOrderView(false);
+                      setGalleryView('grouped');
                     }}
                   >
                     {WIDGET_CATEGORY_META[cat]?.label || cat}
@@ -1597,7 +1889,68 @@ export function WidgetsTab({
             </div>
             <strong>لا توجد ويدجيت مطابقة للبحث</strong>
           </div>
-        ) : flatOrderView && selectedCategory === 'all' ? (
+        ) : galleryView === 'most_used' && selectedCategory === 'all' ? (
+          <div>
+            <div className="group-divider">
+              <h2>
+                ترتيب قسم الأكثر استخداماً (المثبّت أولاً ثم أعلى استخدام)
+              </h2>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span className="badge badge-amber">
+                  <Star size={11} fill="currentColor" /> {pinnedMostUsedCount} مثبّت
+                </span>
+                <span className="badge badge-neutral">{mostUsedWidgets.length} ويدجيت</span>
+              </div>
+            </div>
+            <div className="cards-grid cols-3">
+              {mostUsedWidgets.map((w) => (
+                <WidgetControlCard
+                  key={w.widget_key}
+                  itemKey={w.widget_key}
+                  titleAr={w.title_ar}
+                  titleEn={w.title_en}
+                  sortOrder={w.sort_order}
+                  isVisible={w.is_visible}
+                  isPro={w.is_pro}
+                  isNew={w.is_new}
+                  targetAudience={w.target_audience}
+                  busy={Boolean(busyKeys[w.widget_key])}
+                  canMoveUp={false}
+                  canMoveDown={false}
+                  showOrderArrows={false}
+                  showMostUsedControls
+                  usageCount={w.usage_count ?? 0}
+                  pinnedMostUsed={Boolean(w.pinned_most_used)}
+                  mostUsedRank={
+                    w.is_visible !== false ? (mostUsedRankMap.get(w.widget_key) ?? null) : null
+                  }
+                  onChangeSortOrder={(nextOrder) =>
+                    updateItemSortOrder('widgets_config', 'widget_key', w.widget_key, nextOrder)
+                  }
+                  onTogglePinnedMostUsed={(nextPinned) =>
+                    toggleWidgetPinnedMostUsed(w.widget_key, w.title_ar, nextPinned)
+                  }
+                  onChangeUsageCount={(nextCount) =>
+                    updateWidgetUsageCount(w.widget_key, nextCount)
+                  }
+                  onEditTitles={() =>
+                    openEditModal({
+                      tableName: 'widgets_config',
+                      keyCol: 'widget_key',
+                      itemKey: w.widget_key,
+                      titleAr: w.title_ar,
+                      titleEn: w.title_en,
+                      usageCount: w.usage_count ?? 0,
+                      pinnedMostUsed: Boolean(w.pinned_most_used),
+                      kindLabel: 'الويدجيت',
+                    })
+                  }
+                  onPatch={(patch) => updateWidget(w.widget_key, patch)}
+                />
+              ))}
+            </div>
+          </div>
+        ) : galleryView === 'flat_order' && selectedCategory === 'all' ? (
           <div>
             <div className="group-divider">
               <h2>ترتيب المعرض الموحّد (حسب sort_order تصاعدياً)</h2>
@@ -1618,6 +1971,9 @@ export function WidgetsTab({
                   busy={Boolean(busyKeys[w.widget_key])}
                   canMoveUp={idx > 0}
                   canMoveDown={idx < filteredWidgets.length - 1}
+                  showMostUsedControls
+                  usageCount={w.usage_count ?? 0}
+                  pinnedMostUsed={Boolean(w.pinned_most_used)}
                   onMoveUp={() =>
                     swapItemsOrder('widgets_config', 'widget_key', filteredWidgets, idx, 'up')
                   }
@@ -1627,6 +1983,12 @@ export function WidgetsTab({
                   onChangeSortOrder={(nextOrder) =>
                     updateItemSortOrder('widgets_config', 'widget_key', w.widget_key, nextOrder)
                   }
+                  onTogglePinnedMostUsed={(nextPinned) =>
+                    toggleWidgetPinnedMostUsed(w.widget_key, w.title_ar, nextPinned)
+                  }
+                  onChangeUsageCount={(nextCount) =>
+                    updateWidgetUsageCount(w.widget_key, nextCount)
+                  }
                   onEditTitles={() =>
                     openEditModal({
                       tableName: 'widgets_config',
@@ -1634,6 +1996,8 @@ export function WidgetsTab({
                       itemKey: w.widget_key,
                       titleAr: w.title_ar,
                       titleEn: w.title_en,
+                      usageCount: w.usage_count ?? 0,
+                      pinnedMostUsed: Boolean(w.pinned_most_used),
                       kindLabel: 'الويدجيت',
                     })
                   }
@@ -1664,6 +2028,9 @@ export function WidgetsTab({
                     busy={Boolean(busyKeys[w.widget_key])}
                     canMoveUp={idx > 0}
                     canMoveDown={idx < items.length - 1}
+                    showMostUsedControls
+                    usageCount={w.usage_count ?? 0}
+                    pinnedMostUsed={Boolean(w.pinned_most_used)}
                     onMoveUp={() =>
                       swapItemsOrder('widgets_config', 'widget_key', items, idx, 'up')
                     }
@@ -1673,6 +2040,12 @@ export function WidgetsTab({
                     onChangeSortOrder={(nextOrder) =>
                       updateItemSortOrder('widgets_config', 'widget_key', w.widget_key, nextOrder)
                     }
+                    onTogglePinnedMostUsed={(nextPinned) =>
+                      toggleWidgetPinnedMostUsed(w.widget_key, w.title_ar, nextPinned)
+                    }
+                    onChangeUsageCount={(nextCount) =>
+                      updateWidgetUsageCount(w.widget_key, nextCount)
+                    }
                     onEditTitles={() =>
                       openEditModal({
                         tableName: 'widgets_config',
@@ -1680,6 +2053,8 @@ export function WidgetsTab({
                         itemKey: w.widget_key,
                         titleAr: w.title_ar,
                         titleEn: w.title_en,
+                        usageCount: w.usage_count ?? 0,
+                        pinnedMostUsed: Boolean(w.pinned_most_used),
                         kindLabel: 'الويدجيت',
                       })
                     }
@@ -2105,7 +2480,11 @@ export function WidgetsTab({
             aria-label={`تعديل اسم ${editModal.kindLabel}`}
           >
             <div className="modal-head">
-              <h2>تعديل اسم {editModal.kindLabel}</h2>
+              <h2>
+                {editModal.supportsMostUsed
+                  ? `تعديل ${editModal.kindLabel} والأكثر استخداماً`
+                  : `تعديل اسم ${editModal.kindLabel}`}
+              </h2>
               <button
                 type="button"
                 className="btn btn-ghost btn-icon"
@@ -2159,6 +2538,61 @@ export function WidgetsTab({
                   required
                 />
               </div>
+
+              {editModal.supportsMostUsed && (
+                <>
+                  <div className="field">
+                    <label className="field-label" htmlFor="edit-widget-usage-count">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <Flame size={14} color="var(--sky)" />
+                        عدد الاستخدامات (usage_count)
+                      </span>
+                      <span className="field-hint">لتنظيم قائمة أفضل 10 في الأكثر استخداماً</span>
+                    </label>
+                    <input
+                      id="edit-widget-usage-count"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      className="input mono"
+                      value={editModal.usage_count}
+                      disabled={editSaving}
+                      onChange={(e) =>
+                        setEditModal((prev) =>
+                          prev ? { ...prev, usage_count: e.target.value } : prev,
+                        )
+                      }
+                    />
+                  </div>
+
+                  <div className="switch-row">
+                    <div className="switch-meta">
+                      <span className="switch-title">
+                        <Star
+                          size={15}
+                          color={editModal.pinned_most_used ? 'var(--amber)' : 'var(--text-muted)'}
+                          fill={editModal.pinned_most_used ? 'currentColor' : 'none'}
+                        />
+                        تثبيت في الأكثر استخداماً (pinned_most_used)
+                      </span>
+                      <span className="switch-desc">
+                        يثبّت الويدجيت في مقدمة قسم "الأكثر استخداماً" داخل معرض التطبيق
+                      </span>
+                    </div>
+                    <ToggleSwitch
+                      checked={Boolean(editModal.pinned_most_used)}
+                      disabled={editSaving}
+                      tone="amber"
+                      onChange={(v) =>
+                        setEditModal((prev) =>
+                          prev ? { ...prev, pinned_most_used: v } : prev,
+                        )
+                      }
+                      ariaLabel="تثبيت في الأكثر استخداماً"
+                    />
+                  </div>
+                </>
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9, marginTop: 4 }}>
                 <button

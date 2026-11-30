@@ -25,10 +25,17 @@ import {
   Bell,
   Package,
   Image as ImageIcon,
+  Video,
+  Upload,
   Pin,
   Link2,
 } from 'lucide-react';
-import { supabase, triggerSilentSync, extractEdgeFunctionError } from '../lib/supabase';
+import {
+  supabase,
+  triggerSilentSync,
+  extractEdgeFunctionError,
+  WALLPAPERS_BUCKET,
+} from '../lib/supabase';
 import { formatDateAr } from '../lib/formatters';
 import { formatFileSize } from '../lib/imageUtils';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -37,6 +44,47 @@ import { LosslessImagePickerField } from './LosslessImagePickerField';
 
 const GITHUB_RELEASES_URL =
   'https://api.github.com/repos/Youssef48y/glassyfi-apk/releases?per_page=10';
+
+const MAX_TELEGRAM_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB Telegram Bot API limit
+const ALLOWED_VIDEO_MIMES = new Set([
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+]);
+const ALLOWED_VIDEO_EXTS = new Set(['mp4', 'mov', 'webm']);
+
+function buildSafeVideoUploadMeta(file) {
+  const rawName = String(file?.name || 'video.mp4');
+  const extMatch = rawName.match(/\.([a-z0-9]{2,5})$/i);
+  const rawExt = extMatch ? extMatch[1].toLowerCase() : '';
+  const mime = String(file?.type || '').toLowerCase();
+
+  let ext = ALLOWED_VIDEO_EXTS.has(rawExt) ? rawExt : '';
+  if (!ext) {
+    if (mime === 'video/quicktime') ext = 'mov';
+    else if (mime === 'video/webm') ext = 'webm';
+    else ext = 'mp4';
+  }
+
+  const baseRaw = extMatch ? rawName.slice(0, -extMatch[0].length) : rawName;
+  const safeBase =
+    baseRaw
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48) || 'video';
+
+  const contentType =
+    ext === 'mov'
+      ? 'video/quicktime'
+      : ext === 'webm'
+        ? 'video/webm'
+        : 'video/mp4';
+
+  return {
+    safeName: `${safeBase}.${ext}`,
+    contentType,
+  };
+}
 
 function parseVersionCode(body) {
   const match = String(body || '').match(/Version Code:\s*(\d+)/i);
@@ -160,13 +208,16 @@ export function ConfigTab({
   const [fetchedReleaseInfo, setFetchedReleaseInfo] = useState(null);
   const [sendPushOnSave, setSendPushOnSave] = useState(false);
 
-  // Telegram Publisher v3 state (APK / Text Post / Photo + Post)
-  const [tgMode, setTgMode] = useState('apk'); // 'apk' | 'post' | 'photo'
+  // Telegram Publisher v4 state (APK / Text Post / Photo + Post / Video + Post)
+  const [tgMode, setTgMode] = useState('apk'); // 'apk' | 'post' | 'photo' | 'video'
   const [tgTarget, setTgTarget] = useState('channel'); // 'channel' | 'group' | 'both'
   const [tgApkFilename, setTgApkFilename] = useState('');
   const [tgFilenameTouched, setTgFilenameTouched] = useState(false);
   const [tgPhotoUrl, setTgPhotoUrl] = useState('');
   const [tgUploadingPhoto, setTgUploadingPhoto] = useState(false);
+  const [tgVideoFile, setTgVideoFile] = useState(null);
+  const [tgVideoPreviewUrl, setTgVideoPreviewUrl] = useState('');
+  const [tgVideoUrl, setTgVideoUrl] = useState('');
   const [tgButtonText, setTgButtonText] = useState('');
   const [tgButtonUrl, setTgButtonUrl] = useState('');
   const [tgPinMessage, setTgPinMessage] = useState(false);
@@ -175,6 +226,12 @@ export function ConfigTab({
   );
   const [tgCaptionTouched, setTgCaptionTouched] = useState(false);
   const [publishingTelegram, setPublishingTelegram] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (tgVideoPreviewUrl) URL.revokeObjectURL(tgVideoPreviewUrl);
+    };
+  }, [tgVideoPreviewUrl]);
 
   // FAQ state
   const [faqForm, setFaqForm] = useState(EMPTY_FAQ);
@@ -471,6 +528,40 @@ export function ConfigTab({
     }
   }
 
+  function clearTelegramVideoFile() {
+    setTgVideoFile(null);
+    setTgVideoPreviewUrl('');
+  }
+
+  function handleSelectTelegramVideo(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const extMatch = String(file.name || '').match(/\.([a-z0-9]{2,5})$/i);
+    const ext = extMatch ? extMatch[1].toLowerCase() : '';
+    const mime = String(file.type || '').toLowerCase();
+
+    const isAllowed =
+      (mime && ALLOWED_VIDEO_MIMES.has(mime)) || ALLOWED_VIDEO_EXTS.has(ext);
+    if (!isAllowed) {
+      notify('صيغة الفيديو غير مدعومة. الصيغ المسموحة: MP4, MOV, WebM', 'error');
+      return;
+    }
+
+    if (file.size > MAX_TELEGRAM_VIDEO_BYTES) {
+      notify(
+        `حجم الفيديو (${formatFileSize(file.size)}) يتجاوز الحد الأقصى المسموح (50 ميجابايت)`,
+        'error',
+      );
+      return;
+    }
+
+    setTgVideoFile(file);
+    setTgVideoPreviewUrl(URL.createObjectURL(file));
+    setTgVideoUrl('');
+  }
+
   async function handlePublishTelegram() {
     const channelId = form.telegram_channel_id.trim() || '@VitrifyApp';
     const groupId = form.telegram_group_id.trim() || '@Vitrify_chat';
@@ -508,7 +599,7 @@ export function ConfigTab({
           notify('يرجى كتابة نص المنشور أولاً', 'error');
           return;
         }
-        // Strictly text-only post: NEVER include apk_url, apk_filename, or photo_url
+        // Strictly text-only post: NEVER include apk_url, apk_filename, photo_url, or video_url
         requestBody = { ...basePayload, mode: 'post' };
         break;
       }
@@ -525,6 +616,34 @@ export function ConfigTab({
           mode: 'photo',
           photo_url: photoUrl,
         };
+        break;
+      }
+
+      case 'video': {
+        if (tgVideoFile) {
+          if (tgVideoFile.size > MAX_TELEGRAM_VIDEO_BYTES) {
+            notify(
+              `حجم الفيديو (${formatFileSize(tgVideoFile.size)}) يتجاوز الحد الأقصى المسموح (50 ميجابايت)`,
+              'error',
+            );
+            return;
+          }
+          requestBody = null;
+        } else {
+          const directVideoUrl = tgVideoUrl.trim();
+          if (!directVideoUrl || !/^https:\/\/.+/i.test(directVideoUrl)) {
+            notify(
+              'يرجى اختيار فيديو من الجهاز أو لصق رابط فيديو مباشر يبدأ بـ https:// أولاً',
+              'error',
+            );
+            return;
+          }
+          requestBody = {
+            ...basePayload,
+            mode: 'video',
+            video_url: directVideoUrl,
+          };
+        }
         break;
       }
 
@@ -556,7 +675,44 @@ export function ConfigTab({
     }
 
     setPublishingTelegram(true);
+    let uploadedTempVideoPath = '';
+    let tempCleanedByServer = false;
     try {
+      if (tgMode === 'video' && tgVideoFile) {
+        const { safeName, contentType } = buildSafeVideoUploadMeta(tgVideoFile);
+        const storagePath = `telegram_temp_videos/${Date.now()}_${safeName}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from(WALLPAPERS_BUCKET)
+          .upload(storagePath, tgVideoFile, {
+            contentType,
+            cacheControl: '3600',
+            upsert: false,
+          });
+
+        if (uploadError) {
+          throw new Error(
+            uploadError.message || 'فشل رفع الفيديو المؤقت إلى التخزين السحابي',
+          );
+        }
+
+        uploadedTempVideoPath = storagePath;
+        const { data: urlData } = supabase.storage
+          .from(WALLPAPERS_BUCKET)
+          .getPublicUrl(storagePath);
+
+        if (!urlData?.publicUrl) {
+          throw new Error('تعذر استخراج الرابط العام للفيديو المرفوع');
+        }
+
+        requestBody = {
+          ...basePayload,
+          mode: 'video',
+          video_url: urlData.publicUrl,
+          storage_path: storagePath,
+        };
+      }
+
       // Persist channel_id & group_id to app_config so they stay saved
       await supabase
         .from('app_config')
@@ -570,12 +726,16 @@ export function ConfigTab({
         body: requestBody,
       });
 
+      if (data?.tempCleaned) {
+        tempCleanedByServer = true;
+      }
+
       if (error) {
-        let serverError = error.message || 'تعذر استدعاء دالة النشر على تيليجرام';
-        if (error.context && typeof error.context.json === 'function') {
-          const errJson = await error.context.json().catch(() => null);
-          if (errJson?.error) serverError = errJson.error;
-        }
+        const serverError = await extractEdgeFunctionError(
+          error,
+          data,
+          'تعذر استدعاء دالة النشر على تيليجرام',
+        );
         throw new Error(serverError);
       }
       if (!data?.ok) {
@@ -610,6 +770,13 @@ export function ConfigTab({
             `تم نشر الصورة والمنشور على تيليجرام بنجاح (${sentTargets.join(' ، ')}) 🖼️✈️${pinNote}`,
             'success',
           );
+        } else if (tgMode === 'video') {
+          clearTelegramVideoFile();
+          setTgVideoUrl('');
+          notify(
+            `تم رفع وإرسال الفيديو والمنشور إلى تيليجرام بنجاح (${sentTargets.join(' ، ')}) 🎬✈️${pinNote}`,
+            'success',
+          );
         } else {
           notify(
             `تم نشر المنشور النصي على تيليجرام بنجاح (${sentTargets.join(' ، ')}) ✈️${pinNote}`,
@@ -618,6 +785,12 @@ export function ConfigTab({
         }
       }
     } catch (err) {
+      if (uploadedTempVideoPath && !tempCleanedByServer) {
+        supabase.storage
+          .from(WALLPAPERS_BUCKET)
+          .remove([uploadedTempVideoPath])
+          .catch(() => null);
+      }
       notify(`خطأ في النشر على تيليجرام: ${err.message}`, 'error');
     } finally {
       setPublishingTelegram(false);
@@ -1002,7 +1175,7 @@ export function ConfigTab({
             </div>
           </div>
 
-          {/* Telegram Publisher Card (APK / Text Post / Photo + Post) */}
+          {/* Telegram Publisher Card (APK / Text Post / Photo + Post / Video + Post) */}
           <div className="glass-panel section-card">
             <div className="section-heading">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -1015,6 +1188,7 @@ export function ConfigTab({
                   { id: 'apk', label: 'إرسال APK', icon: Package },
                   { id: 'post', label: 'منشور نصي', icon: FileText },
                   { id: 'photo', label: 'صورة + منشور', icon: ImageIcon },
+                  { id: 'video', label: 'فيديو + منشور', icon: Video },
                 ].map((m) => {
                   const Icon = m.icon;
                   return (
@@ -1152,6 +1326,193 @@ export function ConfigTab({
               </div>
             )}
 
+            {/* Video File Picker + Local Preview + Optional Direct Video URL (Video + Post Mode) */}
+            {tgMode === 'video' && (
+              <div
+                className="glass-subcard"
+                style={{
+                  padding: 14,
+                  marginBottom: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div className="field">
+                  <div className="field-label">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <Video size={14} color="var(--sky)" />
+                      اختيار فيديو من الجهاز
+                      <span className="field-hint">الحد الأقصى 50 ميجا (MP4 موصى به)</span>
+                    </span>
+                    {tgVideoFile && (
+                      <span className="badge badge-emerald mono">
+                        {formatFileSize(tgVideoFile.size)}
+                      </span>
+                    )}
+                  </div>
+
+                  {tgVideoFile && tgVideoPreviewUrl ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                        padding: 12,
+                        borderRadius: 12,
+                        border: '1px solid rgba(255, 255, 255, 0.24)',
+                        background: 'var(--bg-input)',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span
+                            className="mono"
+                            style={{
+                              fontSize: '0.78rem',
+                              color: 'var(--text-primary)',
+                              wordBreak: 'break-all',
+                            }}
+                          >
+                            {tgVideoFile.name}
+                          </span>
+                          <span className="badge badge-emerald mono">
+                            {formatFileSize(tgVideoFile.size)}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <label
+                            className="btn btn-secondary btn-sm"
+                            style={{
+                              cursor: publishingTelegram ? 'not-allowed' : 'pointer',
+                              opacity: publishingTelegram ? 0.55 : 1,
+                            }}
+                          >
+                            <input
+                              type="file"
+                              accept="video/mp4,video/quicktime,video/webm"
+                              style={{ display: 'none' }}
+                              disabled={publishingTelegram}
+                              onChange={handleSelectTelegramVideo}
+                            />
+                            <Upload size={13} />
+                            تغيير الفيديو
+                          </label>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-icon"
+                            style={{ width: 30, height: 30 }}
+                            disabled={publishingTelegram}
+                            onClick={clearTelegramVideoFile}
+                            title="إزالة الفيديو"
+                            aria-label="إزالة الفيديو"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <video
+                        src={tgVideoPreviewUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        style={{
+                          width: '100%',
+                          maxHeight: 260,
+                          borderRadius: 10,
+                          background: '#0f1115',
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <label
+                      className="dropzone"
+                      style={{
+                        minHeight: 130,
+                        opacity: publishingTelegram ? 0.6 : 1,
+                        pointerEvents: publishingTelegram ? 'none' : 'auto',
+                      }}
+                    >
+                      <input
+                        type="file"
+                        accept="video/mp4,video/quicktime,video/webm"
+                        disabled={publishingTelegram}
+                        onChange={handleSelectTelegramVideo}
+                      />
+                      <Upload size={24} />
+                      <strong>اختر فيديو من الجهاز أو اسحبه هنا</strong>
+                      <span className="field-hint">
+                        الحد الأقصى 50 ميجا (MP4 موصى به) • يُحذف الملف المؤقت تلقائياً بعد الإرسال
+                      </span>
+                    </label>
+                  )}
+                </div>
+
+                <div className="field">
+                  <label className="field-label" htmlFor="cfg-tg-video-url">
+                    <span>
+                      أو رابط فيديو مباشر <span className="field-hint">(اختياري — بديل للرفع)</span>
+                    </span>
+                  </label>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <input
+                      id="cfg-tg-video-url"
+                      type="url"
+                      inputMode="url"
+                      className="input ltr"
+                      placeholder="https://example.com/preview.mp4"
+                      value={tgVideoUrl}
+                      disabled={publishingTelegram}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setTgVideoUrl(val);
+                        if (val.trim() && tgVideoFile) {
+                          clearTelegramVideoFile();
+                        }
+                      }}
+                    />
+                    {tgVideoUrl.trim() && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        disabled={publishingTelegram}
+                        onClick={() => setTgVideoUrl('')}
+                        title="مسح رابط الفيديو"
+                        aria-label="مسح رابط الفيديو"
+                      >
+                        <X size={15} />
+                      </button>
+                    )}
+                  </div>
+                  {!tgVideoFile && /^https:\/\/.+/i.test(tgVideoUrl.trim()) && (
+                    <video
+                      src={tgVideoUrl.trim()}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      style={{
+                        width: '100%',
+                        maxHeight: 240,
+                        borderRadius: 10,
+                        background: '#0f1115',
+                        marginTop: 6,
+                      }}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Quick Post Templates Chips */}
             <div className="field" style={{ marginBottom: 10 }}>
               <span className="field-label">قوالب منشورات جاهزة</span>
@@ -1269,6 +1630,7 @@ export function ConfigTab({
                   tgUploadingPhoto ||
                   (tgMode === 'apk' && !form.update_url.trim()) ||
                   (tgMode === 'photo' && !tgPhotoUrl.trim()) ||
+                  (tgMode === 'video' && !tgVideoFile && !tgVideoUrl.trim()) ||
                   (tgMode === 'post' && !tgCaption.trim())
                 }
                 onClick={handlePublishTelegram}
@@ -1278,7 +1640,9 @@ export function ConfigTab({
                     <Loader2 size={16} className="spinner" />
                     {tgMode === 'apk'
                       ? 'جاري سحب الـ APK ورفعه إلى تيليجرام...'
-                      : 'جاري النشر على تيليجرام...'}
+                      : tgMode === 'video'
+                        ? 'جارٍ رفع وإرسال الفيديو...'
+                        : 'جاري النشر على تيليجرام...'}
                   </>
                 ) : (
                   <>
@@ -1287,7 +1651,9 @@ export function ConfigTab({
                       ? 'إرسال الـ APK إلى تيليجرام الآن ✈️'
                       : tgMode === 'photo'
                         ? 'نشر الصورة والمنشور على تيليجرام ✈️'
-                        : 'نشر المنشور النصي على تيليجرام ✈️'}
+                        : tgMode === 'video'
+                          ? 'نشر الفيديو والمنشور على تيليجرام 🎬✈️'
+                          : 'نشر المنشور النصي على تيليجرام ✈️'}
                   </>
                 )}
               </button>

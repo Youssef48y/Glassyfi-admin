@@ -1,4 +1,4 @@
-// Vitrify Admin - Secure Telegram Publisher Edge Function v3 (APK / Text Post / Photo + Post)
+// Vitrify Admin - Secure Telegram Publisher Edge Function v4 (APK / Text Post / Photo + Post / Video + Post)
 // Reads TELEGRAM_BOT_TOKEN strictly from Supabase Edge Function Secrets.
 
 const corsHeaders: Record<string, string> = {
@@ -9,7 +9,10 @@ const corsHeaders: Record<string, string> = {
 };
 
 const ALLOWED_TARGETS = new Set(["channel", "group", "both"]);
-const ALLOWED_MODES = new Set(["apk", "post", "photo"]);
+const ALLOWED_MODES = new Set(["apk", "post", "photo", "video"]);
+const MAX_TELEGRAM_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB Telegram Bot API limit
+const TEMP_VIDEO_PREFIX = "telegram_temp_videos/";
+const WALLPAPERS_BUCKET = "wallpapers";
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -46,6 +49,103 @@ function guessPhotoFilename(photoUrl: string, contentType: string): string {
   return "photo.jpg";
 }
 
+function guessVideoMeta(
+  videoUrl: string,
+  contentTypeHeader: string,
+): { fileName: string; contentType: string } {
+  const ct = contentTypeHeader.split(";")[0].trim().toLowerCase();
+  let ext = "";
+  let preservedName = "";
+
+  try {
+    const parsed = new URL(videoUrl);
+    const rawSegment = parsed.pathname.split("/").pop() || "";
+    const decoded = decodeURIComponent(rawSegment)
+      .trim()
+      .replace(/[/\\:*?"<>|\r\n\0]+/g, "");
+    const extMatch = decoded.match(/\.([a-z0-9]{2,5})$/i);
+    if (extMatch && ["mp4", "mov", "webm"].includes(extMatch[1].toLowerCase())) {
+      ext = extMatch[1].toLowerCase();
+      preservedName = decoded;
+    }
+  } catch {
+    const extMatch = videoUrl.split("?")[0].match(/\.([a-z0-9]{2,5})$/i);
+    if (extMatch && ["mp4", "mov", "webm"].includes(extMatch[1].toLowerCase())) {
+      ext = extMatch[1].toLowerCase();
+    }
+  }
+
+  if (!ext) {
+    if (ct === "video/quicktime" || ct.includes("quicktime")) ext = "mov";
+    else if (ct === "video/webm" || ct.includes("webm")) ext = "webm";
+    else ext = "mp4";
+  }
+
+  const contentType =
+    ext === "mov"
+      ? "video/quicktime"
+      : ext === "webm"
+        ? "video/webm"
+        : ct.startsWith("video/")
+          ? ct
+          : "video/mp4";
+
+  return {
+    fileName: preservedName || `video.${ext}`,
+    contentType,
+  };
+}
+
+function isSafeTempVideoPath(storagePath: string): boolean {
+  if (!storagePath.startsWith(TEMP_VIDEO_PREFIX)) return false;
+  if (storagePath.length <= TEMP_VIDEO_PREFIX.length) return false;
+  if (
+    storagePath.includes("..") ||
+    storagePath.includes("\\") ||
+    storagePath.includes("\0")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+async function cleanupTempVideo(
+  supabaseUrl: string,
+  serviceRoleKey: string,
+  storagePath: string,
+): Promise<{ cleaned: boolean; error?: string }> {
+  if (!isSafeTempVideoPath(storagePath)) {
+    return { cleaned: false };
+  }
+  try {
+    const delRes = await fetch(
+      `${supabaseUrl}/storage/v1/object/${WALLPAPERS_BUCKET}`,
+      {
+        method: "DELETE",
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ prefixes: [storagePath] }),
+      },
+    );
+    if (!delRes.ok) {
+      const errText = await delRes.text().catch(() => "");
+      return {
+        cleaned: false,
+        error: errText || `Storage cleanup HTTP ${delRes.status}`,
+      };
+    }
+    return { cleaned: true };
+  } catch (err) {
+    return {
+      cleaned: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { status: 200, headers: corsHeaders });
@@ -54,6 +154,8 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
     return jsonResponse({ ok: false, error: "Method not allowed" }, 405);
   }
+
+  let runTempCleanupOnce: () => Promise<void> = async () => {};
 
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -137,16 +239,39 @@ Deno.serve(async (req: Request) => {
       typeof payload.mode === "string" ? payload.mode.trim().toLowerCase() : "";
     if (!ALLOWED_MODES.has(mode)) {
       return jsonResponse(
-        { ok: false, error: "Invalid or missing mode. Must be apk, post, or photo" },
+        {
+          ok: false,
+          error: "Invalid or missing mode. Must be apk, post, photo, or video",
+        },
         400,
       );
     }
+
+    const rawStoragePath =
+      typeof payload.storage_path === "string" ? payload.storage_path.trim() : "";
+    const tempVideoPathToClean =
+      mode === "video" && isSafeTempVideoPath(rawStoragePath)
+        ? rawStoragePath
+        : "";
+    let tempVideoCleaned = false;
+    let tempCleanupRan = false;
+    runTempCleanupOnce = async () => {
+      if (tempCleanupRan || !tempVideoPathToClean) return;
+      tempCleanupRan = true;
+      const cleanupRes = await cleanupTempVideo(
+        supabaseUrl,
+        serviceRoleKey,
+        tempVideoPathToClean,
+      );
+      tempVideoCleaned = cleanupRes.cleaned;
+    };
 
     const target =
       typeof payload.target === "string" && payload.target.trim()
         ? payload.target.trim().toLowerCase()
         : "channel";
     if (!ALLOWED_TARGETS.has(target)) {
+      await runTempCleanupOnce();
       return jsonResponse(
         { ok: false, error: "Invalid target. Must be channel, group, or both" },
         400,
@@ -183,6 +308,7 @@ Deno.serve(async (req: Request) => {
     let replyMarkup: { inline_keyboard: Array<Array<{ text: string; url: string }>> } | null = null;
     if (buttonText && buttonUrl) {
       if (!/^(https?|tg):\/\/.+/i.test(buttonUrl)) {
+        await runTempCleanupOnce();
         return jsonResponse(
           { ok: false, error: "رابط الزر يجب أن يبدأ بـ https:// أو http:// أو tg://" },
           400,
@@ -192,6 +318,7 @@ Deno.serve(async (req: Request) => {
         inline_keyboard: [[{ text: buttonText, url: buttonUrl }]],
       };
     } else if (buttonText || buttonUrl) {
+      await runTempCleanupOnce();
       return jsonResponse(
         { ok: false, error: "يرجى إدخال نص الزر والرابط معاً أو تركهما فارغين" },
         400,
@@ -203,6 +330,9 @@ Deno.serve(async (req: Request) => {
     let fileName: string | null = null;
     let photoUrl = "";
     let cachedPhotoBlob: { buffer: ArrayBuffer; contentType: string; name: string } | null = null;
+    let videoBuffer: ArrayBuffer | null = null;
+    let videoFileName: string | null = null;
+    let videoContentType = "video/mp4";
 
     switch (mode) {
       case "post": {
@@ -227,6 +357,88 @@ Deno.serve(async (req: Request) => {
         break;
       }
 
+      case "video": {
+        const videoUrl =
+          typeof payload.video_url === "string" ? payload.video_url.trim() : "";
+        if (!videoUrl || !/^https:\/\/.+/i.test(videoUrl)) {
+          await runTempCleanupOnce();
+          return jsonResponse(
+            {
+              ok: false,
+              error:
+                "يرجى إدخال رابط فيديو صالح يبدأ بـ https:// أو اختيار فيديو من الجهاز أولاً",
+            },
+            400,
+          );
+        }
+
+        const videoRes = await fetch(videoUrl, {
+          method: "GET",
+          redirect: "follow",
+          headers: {
+            "User-Agent": "Vitrify-Telegram-Publisher/4.0",
+            Accept: "video/mp4, video/quicktime, video/webm, video/*, */*;q=0.8",
+          },
+        });
+
+        if (!videoRes.ok) {
+          await runTempCleanupOnce();
+          return jsonResponse(
+            {
+              ok: false,
+              error: `تعذر تنزيل ملف الفيديو من الرابط (HTTP ${videoRes.status})`,
+            },
+            400,
+          );
+        }
+
+        const declaredLength = Number(videoRes.headers.get("content-length") || "0");
+        if (Number.isFinite(declaredLength) && declaredLength > MAX_TELEGRAM_VIDEO_BYTES) {
+          try {
+            await videoRes.body?.cancel();
+          } catch {
+            // ignore stream cancel error
+          }
+          await runTempCleanupOnce();
+          return jsonResponse(
+            {
+              ok: false,
+              error:
+                "حجم الفيديو يتجاوز الحد الأقصى المسموح في Telegram Bot API (50 ميجابايت)",
+            },
+            400,
+          );
+        }
+
+        videoBuffer = await videoRes.arrayBuffer();
+        if (videoBuffer.byteLength === 0) {
+          await runTempCleanupOnce();
+          return jsonResponse(
+            { ok: false, error: "ملف الفيديو الذي تم جلبه فارغ (0 bytes)" },
+            400,
+          );
+        }
+        if (videoBuffer.byteLength > MAX_TELEGRAM_VIDEO_BYTES) {
+          await runTempCleanupOnce();
+          return jsonResponse(
+            {
+              ok: false,
+              error:
+                "حجم الفيديو يتجاوز الحد الأقصى المسموح في Telegram Bot API (50 ميجابايت)",
+            },
+            400,
+          );
+        }
+
+        const videoMeta = guessVideoMeta(
+          videoUrl,
+          videoRes.headers.get("content-type") || "",
+        );
+        videoFileName = videoMeta.fileName;
+        videoContentType = videoMeta.contentType;
+        break;
+      }
+
       case "apk": {
         const apkUrl =
           typeof payload.apk_url === "string" ? payload.apk_url.trim() : "";
@@ -247,7 +459,7 @@ Deno.serve(async (req: Request) => {
           method: "GET",
           redirect: "follow",
           headers: {
-            "User-Agent": "Vitrify-Telegram-Publisher/3.0",
+            "User-Agent": "Vitrify-Telegram-Publisher/4.0",
             Accept:
               "application/vnd.android.package-archive, application/octet-stream, */*",
           },
@@ -288,6 +500,7 @@ Deno.serve(async (req: Request) => {
 
     // 5. Strictly dispatch to Telegram API per mode
     const telegramBase = `https://api.telegram.org/bot${telegramBotToken}`;
+    let uploadedVideoFileId: string | null = null;
     const results: Array<{
       target: "channel" | "group";
       chat_id: string;
@@ -359,7 +572,7 @@ Deno.serve(async (req: Request) => {
                 method: "GET",
                 redirect: "follow",
                 headers: {
-                  "User-Agent": "Vitrify-Telegram-Publisher/3.0",
+                  "User-Agent": "Vitrify-Telegram-Publisher/4.0",
                   Accept: "image/*,*/*;q=0.8",
                 },
               });
@@ -405,6 +618,72 @@ Deno.serve(async (req: Request) => {
           break;
         }
 
+        case "video": {
+          // STRICTLY sendVideo ONLY with streaming playback & file_id reuse for 2nd target
+          if (uploadedVideoFileId) {
+            const bodyObj: Record<string, unknown> = {
+              chat_id: dest.chat_id,
+              video: uploadedVideoFileId,
+              supports_streaming: true,
+            };
+            if (rawCaption) {
+              bodyObj.caption = rawCaption.slice(0, 1024);
+              bodyObj.parse_mode = "HTML";
+            }
+            if (replyMarkup) {
+              bodyObj.reply_markup = replyMarkup;
+            }
+
+            tgRes = await fetch(`${telegramBase}/sendVideo`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(bodyObj),
+            });
+            tgData = await tgRes.json().catch(() => ({}));
+          } else {
+            const formData = new FormData();
+            formData.append("chat_id", dest.chat_id);
+            formData.append("supports_streaming", "true");
+            if (rawCaption) {
+              formData.append("caption", rawCaption.slice(0, 1024));
+              formData.append("parse_mode", "HTML");
+            }
+            if (replyMarkup) {
+              formData.append("reply_markup", JSON.stringify(replyMarkup));
+            }
+
+            const videoBlob = new Blob([videoBuffer!], {
+              type: videoContentType,
+            });
+            formData.append("video", videoBlob, videoFileName!);
+
+            tgRes = await fetch(`${telegramBase}/sendVideo`, {
+              method: "POST",
+              body: formData,
+            });
+            tgData = await tgRes.json().catch(() => ({}));
+
+            if (tgRes.ok && tgData?.ok) {
+              const sentResult = tgData.result as
+                | {
+                    video?: { file_id?: string };
+                    animation?: { file_id?: string };
+                    document?: { file_id?: string };
+                  }
+                | undefined;
+              const returnedFileId =
+                sentResult?.video?.file_id ||
+                sentResult?.animation?.file_id ||
+                sentResult?.document?.file_id ||
+                null;
+              if (typeof returnedFileId === "string" && returnedFileId.trim()) {
+                uploadedVideoFileId = returnedFileId.trim();
+              }
+            }
+          }
+          break;
+        }
+
         case "apk": {
           // STRICTLY sendDocument ONLY with exact custom fileName
           const formData = new FormData();
@@ -431,6 +710,7 @@ Deno.serve(async (req: Request) => {
         }
 
         default: {
+          await runTempCleanupOnce();
           return jsonResponse({ ok: false, error: "Unsupported mode" }, 400);
         }
       }
@@ -479,6 +759,8 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    await runTempCleanupOnce();
+
     const allSucceeded = results.every((r) => r.ok);
     const anySucceeded = results.some((r) => r.ok);
 
@@ -488,7 +770,10 @@ Deno.serve(async (req: Request) => {
         allSucceeded,
         mode,
         ...(fileName ? { fileName } : {}),
+        ...(videoFileName ? { videoFileName } : {}),
         ...(apkBuffer ? { fileSizeBytes: apkBuffer.byteLength } : {}),
+        ...(videoBuffer ? { fileSizeBytes: videoBuffer.byteLength } : {}),
+        ...(tempVideoPathToClean ? { tempCleaned: tempVideoCleaned } : {}),
         results,
         ...(allSucceeded
           ? {}
@@ -502,6 +787,7 @@ Deno.serve(async (req: Request) => {
       anySucceeded ? 200 : 502,
     );
   } catch (err) {
+    await runTempCleanupOnce();
     const message = err instanceof Error ? err.message : String(err);
     return jsonResponse({ ok: false, error: message }, 500);
   }

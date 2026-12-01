@@ -23,7 +23,13 @@ import {
   Cell,
 } from 'recharts';
 import { triggerSilentSync } from '../lib/supabase';
-import { getProStatusInfo, formatRelativeTimeAr } from '../lib/formatters';
+import {
+  getProStatusInfo,
+  formatRelativeTimeAr,
+  isUserOutdated,
+  getUserVersionStatus,
+  getVersionPolicy,
+} from '../lib/formatters';
 import { getScreenLabelAr } from '../lib/constants';
 
 // Crisp monochrome white/silver + calm semantic accents (Zero purple)
@@ -72,10 +78,17 @@ export function DashboardTab({
   const [usageMode, setUsageMode] = useState('events'); // 'events' | 'downloads'
   const [syncing, setSyncing] = useState(false);
 
+  const versionPolicy = useMemo(() => getVersionPolicy(appConfig), [appConfig]);
+
   const kpis = useMemo(() => {
     const proUsers = users.filter((u) => getProStatusInfo(u).active).length;
     const labMembers = users.filter((u) => u.role === 'lab').length;
     const devMembers = users.filter((u) => u.role === 'dev').length;
+    const outdatedUsers = users.filter((u) => isUserOutdated(u, appConfig)).length;
+    const upToDateUsers = Math.max(0, users.length - outdatedUsers);
+    const prereleaseUsers = users.filter(
+      (u) => getUserVersionStatus(u, appConfig).isAheadOfPublic,
+    ).length;
     const suspiciousDevices = users.filter((u) => u.is_suspicious).length;
     const unresolvedAlerts = securityAlerts.filter((a) => !a.resolved).length;
     const newBugsAndFeedback = userFeedback.filter((f) => f.status === 'new').length;
@@ -86,12 +99,15 @@ export function DashboardTab({
       proUsers,
       labMembers,
       devMembers,
+      upToDateUsers,
+      outdatedUsers,
+      prereleaseUsers,
       suspiciousCount: Math.max(suspiciousDevices, unresolvedAlerts),
       unresolvedAlerts,
       newFeedback: newBugsAndFeedback,
       pendingLabs,
     };
-  }, [users, securityAlerts, userFeedback, labApplications]);
+  }, [users, appConfig, securityAlerts, userFeedback, labApplications]);
 
   const screenData = useMemo(() => {
     const buckets = new Map();
@@ -232,7 +248,10 @@ export function DashboardTab({
             </span>
           </div>
           <div className="kpi-value">{kpis.totalDevices}</div>
-          <div className="kpi-sub">مطوّرون: {kpis.devMembers} • خلفيات: {wallpapers.length}</div>
+          <div className="kpi-sub">
+            محدّث: {kpis.upToDateUsers} • لم يحدّث: {kpis.outdatedUsers}
+            {kpis.prereleaseUsers > 0 ? ` • تجريبي: ${kpis.prereleaseUsers}` : ''}
+          </div>
         </button>
 
         <button
@@ -447,7 +466,9 @@ export function DashboardTab({
       <div className="glass-panel section-card" style={{ marginBottom: 0 }}>
         <h2 className="section-heading">
           <span>ملخص النظام السحابي المباشر</span>
-          <span className="badge badge-emerald">40 ويدجيت • 15 أداة عمق</span>
+          <span className="badge badge-emerald">
+            {widgets.length} ويدجيت • {depthTools.length} أداة عمق
+          </span>
         </h2>
 
         <div className="cards-grid cols-3">
@@ -455,11 +476,24 @@ export function DashboardTab({
             <div className="field-hint">حالة الإعدادات والمزامنة</div>
             <div style={{ fontWeight: 700, marginTop: 4 }}>
               الإصدار <span className="mono">v{appConfig?.latest_version_name || '1.0.0'}</span>{' '}
-              (<span className="mono">#{appConfig?.latest_version_code ?? 1}</span>) • مراجعة{' '}
+              (<span className="mono">#{versionPolicy.latestCode}</span>) • مراجعة{' '}
               <span className="mono">#{appConfig?.config_revision ?? 1}</span>
             </div>
+            {versionPolicy.isStagedRollout && (
+              <div style={{ marginTop: 6 }}>
+                <span
+                  className={`badge ${versionPolicy.audience === 'dev' ? 'badge-sky' : 'badge-emerald'}`}
+                >
+                  العام: <strong className="mono">vCode {versionPolicy.publicCode}</strong>
+                  {' • '}
+                  {versionPolicy.audience === 'dev' ? 'المطورين' : 'المطورين/المختبرين'}:{' '}
+                  <strong className="mono">vCode {versionPolicy.latestCode}</strong>
+                </span>
+              </div>
+            )}
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 4 }}>
-              آخر تعديل: {formatRelativeTimeAr(appConfig?.updated_at)}
+              محدّث: {kpis.upToDateUsers} • غير محدّث: {kpis.outdatedUsers} • آخر تعديل:{' '}
+              {formatRelativeTimeAr(appConfig?.updated_at)}
             </div>
           </div>
 

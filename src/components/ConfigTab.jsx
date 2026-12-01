@@ -174,6 +174,7 @@ const DEFAULT_GALLERY_TAB_OPTIONS = [
 
 const DEFAULT_CONFIG = {
   latest_version_code: 1,
+  public_latest_version_code: 1,
   latest_version_name: '1.0.0',
   min_supported_version_code: 1,
   is_force_update: false,
@@ -282,17 +283,28 @@ export function ConfigTab({
       const termsVal = config.terms_ar ?? 'مرحباً بك في Vitrify...';
       const vName = config.latest_version_name ?? '1.0.0';
       const vLog = config.update_changelog_ar ?? '';
+      const latestVCode = Math.max(1, Number(config.latest_version_code) || 1);
+      const safeAudience = ['all', 'lab', 'dev'].includes(
+        config.update_target_audience,
+      )
+        ? config.update_target_audience
+        : 'all';
+      const rawPublicCode = Number(config.public_latest_version_code);
+      const hydratedPublicCode =
+        Number.isFinite(rawPublicCode) && rawPublicCode >= 1
+          ? Math.floor(rawPublicCode)
+          : safeAudience === 'all'
+            ? latestVCode
+            : Math.max(1, latestVCode - 1);
+
       setInitialTerms(termsVal);
       setForm({
-        latest_version_code: config.latest_version_code ?? 1,
+        latest_version_code: latestVCode,
+        public_latest_version_code: hydratedPublicCode,
         latest_version_name: vName,
         min_supported_version_code: config.min_supported_version_code ?? 1,
         is_force_update: Boolean(config.is_force_update),
-        update_target_audience: ['all', 'lab', 'dev'].includes(
-          config.update_target_audience,
-        )
-          ? config.update_target_audience
-          : 'all',
+        update_target_audience: safeAudience,
         default_gallery_tab: ['most_used', 'all', 'new'].includes(
           config.default_gallery_tab,
         )
@@ -447,9 +459,24 @@ export function ConfigTab({
         ? form.default_gallery_tab
         : 'most_used';
 
+      const safeLatestVersionCode = Math.max(
+        1,
+        Number(form.latest_version_code) || 1,
+      );
+      const existingPublicCode = Number(
+        config?.public_latest_version_code ?? form.public_latest_version_code,
+      );
+      const safePublicVersionCode =
+        safeUpdateAudience === 'all'
+          ? safeLatestVersionCode
+          : Number.isFinite(existingPublicCode) && existingPublicCode >= 1
+            ? Math.floor(existingPublicCode)
+            : Math.max(1, safeLatestVersionCode - 1);
+
       const payload = {
         id: 1,
-        latest_version_code: Math.max(1, Number(form.latest_version_code) || 1),
+        latest_version_code: safeLatestVersionCode,
+        public_latest_version_code: safePublicVersionCode,
         latest_version_name: form.latest_version_name.trim() || '1.0.0',
         min_supported_version_code: Math.max(
           1,
@@ -1264,6 +1291,87 @@ export function ConfigTab({
                   </button>
                 ))}
               </div>
+              {(() => {
+                const draftLatestCode = Math.max(1, Number(form.latest_version_code) || 1);
+                const savedPublicRaw = Number(
+                  config?.public_latest_version_code ?? form.public_latest_version_code,
+                );
+                const currentPublicCode =
+                  Number.isFinite(savedPublicRaw) && savedPublicRaw >= 1
+                    ? Math.floor(savedPublicRaw)
+                    : Math.max(1, draftLatestCode - 1);
+
+                if (form.update_target_audience !== 'all') {
+                  const isDevOnly = form.update_target_audience === 'dev';
+                  const channelLabel = isDevOnly
+                    ? 'إصدار المطورين'
+                    : 'إصدار المطورين/المختبرين';
+                  return (
+                    <div
+                      className="glass-subcard"
+                      style={{
+                        marginTop: 8,
+                        padding: '8px 11px',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        fontSize: '0.76rem',
+                        borderColor: isDevOnly
+                          ? 'var(--sky-border)'
+                          : 'var(--emerald-border)',
+                      }}
+                    >
+                      <span
+                        className={`badge ${isDevOnly ? 'badge-sky' : 'badge-emerald'}`}
+                        style={{ padding: '4px 10px' }}
+                      >
+                        الإصدار العام الحالي:{' '}
+                        <strong className="mono">vCode {currentPublicCode}</strong>
+                        {' • '}
+                        {channelLabel}:{' '}
+                        <strong className="mono">vCode {draftLatestCode}</strong>
+                      </span>
+                      <span className="field-hint">
+                        سيظل <code className="mono">public_latest_version_code</code> ثابتاً عند{' '}
+                        <strong className="mono">{currentPublicCode}</strong> ولن يُصنَّف المستخدمون العاديون كـ«غير محدّثين»
+                      </span>
+                    </div>
+                  );
+                }
+
+                if (draftLatestCode !== currentPublicCode) {
+                  return (
+                    <div
+                      className="glass-subcard"
+                      style={{
+                        marginTop: 8,
+                        padding: '7px 11px',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        fontSize: '0.75rem',
+                      }}
+                    >
+                      <span className="badge badge-neutral">
+                        الإصدار العام الحالي:{' '}
+                        <strong className="mono">vCode {currentPublicCode}</strong>
+                        {' → '}
+                        سيُرقّى عند الحفظ إلى{' '}
+                        <strong className="mono">vCode {draftLatestCode}</strong>
+                      </span>
+                      <span className="field-hint">
+                        سيصبح الإصدار العام الجديد للجميع بعد الحفظ
+                      </span>
+                    </div>
+                  );
+                }
+
+                return null;
+              })()}
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

@@ -24,6 +24,9 @@ import {
   isUserOnline,
   computeExpirySpec,
   getPopupExpiryInfo,
+  isUserOutdated,
+  getUserVersionStatus,
+  getVersionPolicy,
 } from '../lib/formatters';
 import {
   MAX_SHOWS_OPTIONS,
@@ -58,9 +61,8 @@ const PURE_TOPIC_MAP = {
 
 const PURE_POPUP_AUDIENCE_SET = new Set(['all', 'pro', 'free', 'lab', 'dev']);
 
-function matchesAudienceChip(user, chipId, selectedDeviceIds, latestVersionCode, nowMs) {
+function matchesAudienceChip(user, chipId, selectedDeviceIds, appConfig, nowMs) {
   const proActive = getProStatusInfo(user).active;
-  const userVCode = Number(user.app_version_code) || 1;
   switch (chipId) {
     case 'all':
       return true;
@@ -71,9 +73,9 @@ function matchesAudienceChip(user, chipId, selectedDeviceIds, latestVersionCode,
     case 'free':
       return !proActive && !user.is_banned;
     case 'uptodate':
-      return userVCode >= latestVersionCode;
+      return !isUserOutdated(user, appConfig);
     case 'outdated':
-      return userVCode < latestVersionCode;
+      return isUserOutdated(user, appConfig);
     case 'lab':
       return user.role === 'lab';
     case 'dev':
@@ -98,7 +100,7 @@ function computeAudienceUnion({
   selectedFilters,
   selectedDeviceIds,
   users,
-  latestVersionCode,
+  appConfig,
   nowMs,
 }) {
   const deviceSet = new Set();
@@ -110,7 +112,7 @@ function computeAudienceUnion({
     const matched = isAll
       ? true
       : selectedFilters.some((chipId) =>
-          matchesAudienceChip(u, chipId, selectedDeviceIds, latestVersionCode, nowMs),
+          matchesAudienceChip(u, chipId, selectedDeviceIds, appConfig, nowMs),
         );
     if (matched) {
       deviceSet.add(u.device_id);
@@ -147,12 +149,14 @@ function AudienceMultiSelect({
   onClearDevices,
   onlineCount,
   users,
+  appConfig,
   searchValue,
   onSearchChange,
   nowMs,
   uniqueCount,
   secondaryCountNote,
 }) {
+  const versionPolicy = useMemo(() => getVersionPolicy(appConfig), [appConfig]);
   const filteredUsers = useMemo(() => {
     const q = searchValue.trim().toLowerCase();
     if (!q) return users;
@@ -208,6 +212,18 @@ function AudienceMultiSelect({
           <ShieldCheck size={13} />
           سيصل إلى {uniqueCount} جهاز فريد بدون تكرار
         </span>
+        {versionPolicy.isStagedRollout &&
+          (selectedFilters.includes('outdated') ||
+            selectedFilters.includes('uptodate')) && (
+            <span
+              className={`badge ${versionPolicy.audience === 'dev' ? 'badge-sky' : 'badge-emerald'}`}
+            >
+              العام: <strong className="mono">vCode {versionPolicy.publicCode}</strong>
+              {' • '}
+              {versionPolicy.audience === 'dev' ? 'المطورين' : 'المطورين/المختبرين'}:{' '}
+              <strong className="mono">vCode {versionPolicy.latestCode}</strong>
+            </span>
+          )}
         {secondaryCountNote && (
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
             {secondaryCountNote}
@@ -264,6 +280,7 @@ function AudienceMultiSelect({
               {filteredUsers.map((u) => {
                 const isSel = selectedDeviceIds.includes(u.device_id);
                 const uOnline = isUserOnline(u, nowMs);
+                const uVersion = getUserVersionStatus(u, appConfig);
                 return (
                   <button
                     key={u.device_id}
@@ -272,7 +289,7 @@ function AudienceMultiSelect({
                     onClick={() => onToggleDevice(u.device_id)}
                   >
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontWeight: 700 }}>
                         {uOnline && (
                           <span
                             className="live-pulse-dot"
@@ -282,6 +299,14 @@ function AudienceMultiSelect({
                         )}
                         <span className="mono">{u.user_code}</span>
                         {u.is_starred && <Star size={12} color="var(--amber)" fill="currentColor" />}
+                        {uVersion.prereleaseBadge && (
+                          <span
+                            className={`badge ${uVersion.prereleaseBadge.className}`}
+                            style={{ padding: '1px 6px', fontSize: '0.64rem' }}
+                          >
+                            {uVersion.prereleaseBadge.label}
+                          </span>
+                        )}
                       </div>
                       <div style={{ fontSize: '0.71rem', opacity: 0.78, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {u.device_model || 'جهاز غير معروف'}
@@ -346,8 +371,6 @@ export function NotificationsTab({
   const [deletePopupTarget, setDeletePopupTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const latestVersionCode = Number(appConfig?.latest_version_code ?? 1);
-
   const userCodeMap = useMemo(() => {
     const map = {};
     users.forEach((u) => {
@@ -369,17 +392,16 @@ export function NotificationsTab({
     };
     users.forEach((u) => {
       const proActive = getProStatusInfo(u).active;
-      const vCode = Number(u.app_version_code) || 1;
       if (isUserOnline(u, nowMs)) counts.online += 1;
       if (proActive) counts.pro += 1;
       if (!proActive && !u.is_banned) counts.free += 1;
-      if (vCode >= latestVersionCode) counts.uptodate += 1;
-      else counts.outdated += 1;
+      if (isUserOutdated(u, appConfig)) counts.outdated += 1;
+      else counts.uptodate += 1;
       if (u.role === 'lab') counts.lab += 1;
       if (u.role === 'dev') counts.dev += 1;
     });
     return counts;
-  }, [users, latestVersionCode, nowMs]);
+  }, [users, appConfig, nowMs]);
 
   const onlineDeviceIds = useMemo(
     () => users.filter((u) => isUserOnline(u, nowMs)).map((u) => u.device_id).filter(Boolean),
@@ -393,10 +415,10 @@ export function NotificationsTab({
         selectedFilters: pushFilters,
         selectedDeviceIds: pushSelectedDevices,
         users,
-        latestVersionCode,
+        appConfig,
         nowMs,
       }),
-    [pushFilters, pushSelectedDevices, users, latestVersionCode, nowMs],
+    [pushFilters, pushSelectedDevices, users, appConfig, nowMs],
   );
 
   const popupAudienceUnion = useMemo(
@@ -405,10 +427,10 @@ export function NotificationsTab({
         selectedFilters: popupFilters,
         selectedDeviceIds: popupSelectedDevices,
         users,
-        latestVersionCode,
+        appConfig,
         nowMs,
       }),
-    [popupFilters, popupSelectedDevices, users, latestVersionCode, nowMs],
+    [popupFilters, popupSelectedDevices, users, appConfig, nowMs],
   );
 
   function togglePushDevice(deviceId) {
@@ -728,6 +750,7 @@ export function NotificationsTab({
                     onClearDevices={() => setPushSelectedDevices([])}
                     onlineCount={onlineDeviceIds.length}
                     users={users}
+                    appConfig={appConfig}
                     searchValue={pushUserSearch}
                     onSearchChange={setPushUserSearch}
                     nowMs={nowMs}
@@ -1019,6 +1042,7 @@ export function NotificationsTab({
                 onClearDevices={() => setPopupSelectedDevices([])}
                 onlineCount={onlineDeviceIds.length}
                 users={users}
+                appConfig={appConfig}
                 searchValue={popupUserSearch}
                 onSearchChange={setPopupUserSearch}
                 nowMs={nowMs}

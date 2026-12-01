@@ -276,3 +276,114 @@ export function getPopupExpiryInfo(expiresAt, nowMs = Date.now()) {
   };
 }
 
+/**
+ * Normalizes app_config.update_target_audience into canonical channels:
+ * - 'all' (public rollout for everyone)
+ * - 'lab' (testers & developers)
+ * - 'dev' (developers only)
+ */
+export function normalizeUpdateAudience(rawAudience) {
+  const clean = String(rawAudience || 'all').trim().toLowerCase();
+  if (clean === 'dev' || clean === 'developers' || clean === 'dev_users') return 'dev';
+  if (clean === 'lab' || clean === 'testers_and_devs' || clean === 'lab_users') return 'lab';
+  return 'all';
+}
+
+/**
+ * Resolves effective public & latest version codes from app_config.
+ */
+export function getVersionPolicy(appConfig) {
+  const latestCode = Math.max(1, Number(appConfig?.latest_version_code) || 1);
+  const audience = normalizeUpdateAudience(appConfig?.update_target_audience);
+  const rawPublic = Number(appConfig?.public_latest_version_code);
+  const hasExplicitPublic = Number.isFinite(rawPublic) && rawPublic >= 1;
+
+  const publicCode =
+    audience === 'all'
+      ? latestCode
+      : hasExplicitPublic
+        ? Math.floor(rawPublic)
+        : Math.max(1, latestCode - 1);
+
+  return {
+    audience,
+    latestCode,
+    publicCode,
+    isStagedRollout: audience !== 'all' && latestCode > publicCode,
+  };
+}
+
+/**
+ * Normalizes a user's role into 'dev' | 'lab' | 'normal'.
+ */
+export function getUserRoleKey(user) {
+  const role = String(user?.role || '').trim().toLowerCase();
+  if (role === 'dev' || role === 'developer' || user?.is_developer) return 'dev';
+  if (role === 'lab' || role === 'tester' || user?.is_tester) return 'lab';
+  return 'normal';
+}
+
+/**
+ * Computes the effective expected version code for a user based on their role
+ * and appConfig.update_target_audience.
+ */
+export function getExpectedVersionCode(user, appConfig) {
+  const { audience, latestCode, publicCode } = getVersionPolicy(appConfig);
+  const roleKey = getUserRoleKey(user);
+
+  if (audience === 'all') return latestCode;
+  if (audience === 'dev') {
+    return roleKey === 'dev' ? latestCode : publicCode;
+  }
+  if (audience === 'lab') {
+    return roleKey === 'dev' || roleKey === 'lab' ? latestCode : publicCode;
+  }
+  return publicCode;
+}
+
+/**
+ * Role-aware outdated check: returns true only when a user's app_version_code
+ * is lower than the version code expected for their role.
+ */
+export function isUserOutdated(user, appConfig) {
+  const userVCode = Math.max(1, Number(user?.app_version_code) || 1);
+  const expectedCode = getExpectedVersionCode(user, appConfig);
+  return userVCode < expectedCode;
+}
+
+/**
+ * Returns complete role-aware version status metadata and optional pre-release badge
+ * when a user is running a build newer than public_latest_version_code.
+ */
+export function getUserVersionStatus(user, appConfig) {
+  const userVersionCode = Math.max(1, Number(user?.app_version_code) || 1);
+  const { audience, latestCode, publicCode, isStagedRollout } = getVersionPolicy(appConfig);
+  const expectedVersionCode = getExpectedVersionCode(user, appConfig);
+  const roleKey = getUserRoleKey(user);
+  const isOutdated = userVersionCode < expectedVersionCode;
+  const isAheadOfPublic = userVersionCode > publicCode;
+
+  let prereleaseBadge = null;
+  if (isAheadOfPublic) {
+    if (roleKey === 'dev') {
+      prereleaseBadge = { label: 'نسخة مطورين', className: 'badge-sky' };
+    } else if (roleKey === 'lab') {
+      prereleaseBadge = { label: 'تجريبي', className: 'badge-emerald' };
+    } else {
+      prereleaseBadge = { label: 'تجريبي', className: 'badge-sky' };
+    }
+  }
+
+  return {
+    audience,
+    roleKey,
+    userVersionCode,
+    expectedVersionCode,
+    publicVersionCode: publicCode,
+    latestVersionCode: latestCode,
+    isStagedRollout,
+    isOutdated,
+    isAheadOfPublic,
+    prereleaseBadge,
+  };
+}

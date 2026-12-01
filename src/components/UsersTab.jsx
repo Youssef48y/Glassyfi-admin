@@ -49,6 +49,9 @@ import {
   formatDurationAr,
   isUserOnline,
   computeExpirySpec,
+  isUserOutdated,
+  getUserVersionStatus,
+  getVersionPolicy,
 } from '../lib/formatters';
 import { ROLE_META, MAX_SHOWS_OPTIONS, getScreenLabelAr } from '../lib/constants';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -195,14 +198,14 @@ export function UsersTab({
   const [deleteUserTarget, setDeleteUserTarget] = useState(null);
   const [deletingUser, setDeletingUser] = useState(false);
 
-  const latestVersionCode = Number(appConfig?.latest_version_code ?? 1);
+  const versionPolicy = useMemo(() => getVersionPolicy(appConfig), [appConfig]);
 
   const selectedUser = useMemo(
     () => users.find((u) => u.device_id === selectedDeviceId) || null,
     [users, selectedDeviceId],
   );
 
-  // Combined unlockable catalog (40 home widgets + 15 depth studio tools)
+  // Combined unlockable catalog (home widgets + depth studio tools)
   const unlockCatalog = useMemo(() => {
     const wItems = widgets.map((w) => ({
       key: w.widget_key,
@@ -247,12 +250,12 @@ export function UsersTab({
     };
     users.forEach((u) => {
       const proActive = getProStatusInfo(u).active;
-      const isOutdated = (Number(u.app_version_code) || 1) < latestVersionCode;
+      const outdated = isUserOutdated(u, appConfig);
       const hasNoPush = !u.fcm_token || u.fcm_token.trim() === '';
       if (isUserOnline(u, nowMs)) counts.online += 1;
       if (hasNoPush) counts.no_push += 1;
       if (u.is_starred) counts.starred += 1;
-      if (isOutdated) counts.outdated += 1;
+      if (outdated) counts.outdated += 1;
       if (proActive) counts.pro += 1;
       if (!proActive && !u.is_banned) counts.free += 1;
       if (proActive && u.is_pro && u.activated_via_promo) counts.promo += 1;
@@ -262,19 +265,19 @@ export function UsersTab({
       if (u.is_suspicious) counts.suspicious += 1;
     });
     return counts;
-  }, [users, latestVersionCode, nowMs]);
+  }, [users, appConfig, nowMs]);
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return users.filter((u) => {
       const proActive = getProStatusInfo(u).active;
-      const isOutdated = (Number(u.app_version_code) || 1) < latestVersionCode;
+      const outdated = isUserOutdated(u, appConfig);
       const hasNoPush = !u.fcm_token || u.fcm_token.trim() === '';
 
       if (statusFilter === 'online' && !isUserOnline(u, nowMs)) return false;
       if (statusFilter === 'no_push' && !hasNoPush) return false;
       if (statusFilter === 'starred' && !u.is_starred) return false;
-      if (statusFilter === 'outdated' && !isOutdated) return false;
+      if (statusFilter === 'outdated' && !outdated) return false;
       if (statusFilter === 'pro' && !proActive) return false;
       if (statusFilter === 'free' && (proActive || u.is_banned)) return false;
       if (statusFilter === 'promo' && !(proActive && u.is_pro && u.activated_via_promo)) {
@@ -294,7 +297,7 @@ export function UsersTab({
       }
       return true;
     });
-  }, [users, searchQuery, statusFilter, latestVersionCode, nowMs]);
+  }, [users, searchQuery, statusFilter, appConfig, nowMs]);
 
   // Derived bulk selection helpers
   const selectedDeviceIdsArray = useMemo(() => Array.from(selectedIds), [selectedIds]);
@@ -1105,6 +1108,37 @@ export function UsersTab({
                 </button>
               ))}
             </div>
+
+            {versionPolicy.isStagedRollout && (
+              <div
+                style={{
+                  marginTop: 10,
+                  paddingTop: 9,
+                  borderTop: '1px solid var(--glass-border)',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  fontSize: '0.75rem',
+                }}
+              >
+                <span
+                  className={`badge ${versionPolicy.audience === 'dev' ? 'badge-sky' : 'badge-emerald'}`}
+                >
+                  الإصدار العام الحالي:{' '}
+                  <strong className="mono">vCode {versionPolicy.publicCode}</strong>
+                  {' • '}
+                  {versionPolicy.audience === 'dev'
+                    ? 'إصدار المطورين'
+                    : 'إصدار المطورين/المختبرين'}
+                  : <strong className="mono">vCode {versionPolicy.latestCode}</strong>
+                </span>
+                <span className="field-hint">
+                  فلتر «لم يحدّثوا» يحتسب الإصدار المتوقع حسب دور كل مستخدم
+                </span>
+              </div>
+            )}
           </div>
 
           {loading && users.length === 0 ? (
@@ -1130,8 +1164,9 @@ export function UsersTab({
                 const unlockedCount = Array.isArray(user.unlocked_widgets)
                   ? user.unlocked_widgets.length
                   : 0;
-                const userVCode = Number(user.app_version_code) || 1;
-                const isOutdated = userVCode < latestVersionCode;
+                const versionStatus = getUserVersionStatus(user, appConfig);
+                const userVCode = versionStatus.userVersionCode;
+                const isOutdated = versionStatus.isOutdated;
                 const isOnline = isUserOnline(user, nowMs);
                 const androidLabel = formatAndroidVersion(user.android_version) || 'Android —';
                 const userErrorCount = appErrors.filter(
@@ -1227,8 +1262,19 @@ export function UsersTab({
                         {proInfo.active && user.activated_via_promo && (
                           <span className="badge badge-sky">برومو</span>
                         )}
+                        {versionStatus.prereleaseBadge && (
+                          <span
+                            className={`badge ${versionStatus.prereleaseBadge.className}`}
+                            title={`يعمل بإصدار أعلى من الإصدار العام (vCode ${versionStatus.publicVersionCode})`}
+                          >
+                            <Sparkles size={11} /> {versionStatus.prereleaseBadge.label}
+                          </span>
+                        )}
                         {isOutdated && (
-                          <span className="badge badge-amber">
+                          <span
+                            className="badge badge-amber"
+                            title={`الإصدار المتوقع لهذا الدور: vCode ${versionStatus.expectedVersionCode}`}
+                          >
                             <ArrowUpCircle size={11} /> لم يحدّث
                           </span>
                         )}
@@ -1562,6 +1608,36 @@ export function UsersTab({
                     <span className="badge badge-neutral mono">
                       <Cpu size={11} /> {formatAndroidVersion(selectedUser.android_version) || 'Android —'}
                     </span>
+                    {(() => {
+                      const selStatus = getUserVersionStatus(selectedUser, appConfig);
+                      return (
+                        <>
+                          {selStatus.prereleaseBadge && (
+                            <span
+                              className={`badge ${selStatus.prereleaseBadge.className}`}
+                              title={`إصدار أعلى من الإصدار العام (vCode ${selStatus.publicVersionCode})`}
+                            >
+                              <Sparkles size={11} /> {selStatus.prereleaseBadge.label}
+                            </span>
+                          )}
+                          {selStatus.isOutdated ? (
+                            <span
+                              className="badge badge-amber"
+                              title={`الإصدار المتوقع لدوره: vCode ${selStatus.expectedVersionCode}`}
+                            >
+                              <ArrowUpCircle size={11} /> لم يحدّث
+                            </span>
+                          ) : (
+                            <span
+                              className="badge badge-emerald"
+                              title={`محدّث للإصدار المتوقع لدوره (vCode ${selStatus.expectedVersionCode})`}
+                            >
+                              <CheckCircle2 size={11} /> محدّث
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                   <div style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                     {selectedUser.device_model || 'جهاز غير معروف'} • v{selectedUser.app_version || '—'} (#{selectedUser.app_version_code || 1}) • آخر ظهور: {formatRelativeTimeAr(selectedUser.last_seen_at)}

@@ -387,3 +387,28 @@ export function getUserVersionStatus(user, appConfig) {
     prereleaseBadge,
   };
 }
+
+/**
+ * Consistent device title formatting: nickname first (if any), real hardware model secondary.
+ * Accepts a user object (with device_nickname/device_model), or a model string plus an optional lookup.
+ */
+export function getDeviceDisplayInfo(userOrModel, userMap = null, deviceId = null) {
+  let user = null;
+  if (userOrModel && typeof userOrModel === 'object') {
+    user = userOrModel;
+  } else if (userMap && deviceId) {
+    user = typeof userMap.get === 'function' ? userMap.get(deviceId) : userMap[deviceId];
+  }
+  const fallbackModel = typeof userOrModel === 'string' ? userOrModel : '';
+  const nickname = String(user?.device_nickname || '').trim();
+  const model = String(user?.device_model || fallbackModel || '').trim();
+  const hasNickname = nickname.length > 0;
+  return {
+    nickname,
+    model,
+    hasNickname,
+    primaryTitle: hasNickname ? nickname : model || 'جهاز غير معروف',
+    secondaryModel: hasNickname ? model : '',
+    fullLabel: hasNickname ? (model ? `${nickname} (${model})` : nickname) : model || 'جهاز غير معروف',
+  };
+}

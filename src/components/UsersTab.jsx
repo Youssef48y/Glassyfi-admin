@@ -36,6 +36,7 @@ import {
   ChevronUp,
   CheckSquare,
   BellOff,
+  Tag,
 } from 'lucide-react';
 import { supabase, triggerSilentSync, extractEdgeFunctionError } from '../lib/supabase';
 import {
@@ -52,6 +53,7 @@ import {
   isUserOutdated,
   getUserVersionStatus,
   getVersionPolicy,
+  getDeviceDisplayInfo,
 } from '../lib/formatters';
 import { ROLE_META, MAX_SHOWS_OPTIONS, getScreenLabelAr } from '../lib/constants';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -112,6 +114,12 @@ export function UsersTab({
   const [banReasonInput, setBanReasonInput] = useState('');
   const [adminNoteDraft, setAdminNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  const [nicknameDraft, setNicknameDraft] = useState('');
+  const [savingNickname, setSavingNickname] = useState(false);
+  // Inline quick nickname editor on cards
+  const [inlineNickId, setInlineNickId] = useState(null);
+  const [inlineNickDraft, setInlineNickDraft] = useState('');
+  const [inlineNickSaving, setInlineNickSaving] = useState(false);
   const [unlockSearch, setUnlockSearch] = useState('');
   const [unlockDraft, setUnlockDraft] = useState([]);
   const [unlockDirty, setUnlockDirty] = useState(false);
@@ -293,7 +301,8 @@ export function UsersTab({
         const matchModel = (u.device_model || '').toLowerCase().includes(q);
         const matchDevice = (u.device_id || '').toLowerCase().includes(q);
         const matchNote = (u.admin_note || '').toLowerCase().includes(q);
-        if (!matchCode && !matchModel && !matchDevice && !matchNote) return false;
+        const matchNickname = (u.device_nickname || '').toLowerCase().includes(q);
+        if (!matchCode && !matchModel && !matchDevice && !matchNote && !matchNickname) return false;
       }
       return true;
     });
@@ -322,6 +331,7 @@ export function UsersTab({
     setProDuration({ amount: 30, unit: 'days' });
     setBanReasonInput(user.ban_reason || '');
     setAdminNoteDraft(user.admin_note || '');
+    setNicknameDraft(user.device_nickname || '');
     setUnlockDraft(Array.isArray(user.unlocked_widgets) ? [...user.unlocked_widgets] : []);
     setUnlockDirty(false);
     setUnlockSearch('');
@@ -394,6 +404,33 @@ export function UsersTab({
     } finally {
       setSavingNote(false);
     }
+  }
+
+  async function saveNickname(user, rawValue, { inline = false } = {}) {
+    const clean = String(rawValue || '').trim().slice(0, 60) || null;
+    if (inline) setInlineNickSaving(true);
+    else setSavingNickname(true);
+    try {
+      const { error } = await supabase
+        .from('app_users')
+        .update({ device_nickname: clean })
+        .eq('device_id', user.device_id);
+      if (error) throw error;
+      notify(clean ? 'تم حفظ كنية الجهاز' : 'تم حذف الكنية', 'success');
+      if (inline) setInlineNickId(null);
+      else setNicknameDraft(clean || '');
+      await onRefresh();
+    } catch (err) {
+      notify(`تعذر حفظ كنية الجهاز: ${err.message}`, 'error');
+    } finally {
+      if (inline) setInlineNickSaving(false);
+      else setSavingNickname(false);
+    }
+  }
+
+  function startInlineNickname(user) {
+    setInlineNickId(user.device_id);
+    setInlineNickDraft(user.device_nickname || '');
   }
 
   async function handleChangeRole(user, role) {
@@ -1048,7 +1085,7 @@ export function UsersTab({
                 <input
                   type="search"
                   className="input"
-                  placeholder="ابحث بكود المستخدم (GLF-...) أو نوع الهاتف أو الملاحظة الإدارية..."
+                  placeholder="ابحث بكنية الجهاز أو كود المستخدم (GLF-...) أو نوع الهاتف أو الملاحظة الإدارية..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
@@ -1216,6 +1253,19 @@ export function UsersTab({
 
                         <button
                           type="button"
+                          className={`star-btn${user.device_nickname ? ' starred' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startInlineNickname(user);
+                          }}
+                          title="تعديل كنية الجهاز"
+                          aria-label="تعديل كنية الجهاز"
+                        >
+                          <Tag size={15} />
+                        </button>
+
+                        <button
+                          type="button"
                           className="user-code-btn"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1297,10 +1347,23 @@ export function UsersTab({
                     </div>
 
                     <div className="user-meta-line">
-                      <span className="user-meta-item">
-                        <Smartphone size={14} />
-                        {user.device_model || 'جهاز غير معروف'}
-                      </span>
+                      {(() => {
+                        const dev = getDeviceDisplayInfo(user);
+                        return dev.hasNickname ? (
+                          <span className="user-meta-item" style={{ gap: 6 }}>
+                            <Tag size={14} color="var(--amber)" />
+                            <strong style={{ color: 'var(--text-primary)' }}>{dev.nickname}</strong>
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+                              <Smartphone size={12} style={{ verticalAlign: '-2px' }} /> {dev.model || 'جهاز غير معروف'}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="user-meta-item">
+                            <Smartphone size={14} />
+                            {dev.primaryTitle}
+                          </span>
+                        );
+                      })()}
                       <span className="user-meta-item mono">
                         v{user.app_version || '—'} (#{userVCode})
                       </span>
@@ -1309,6 +1372,53 @@ export function UsersTab({
                         {formatRelativeTimeAr(user.last_seen_at)}
                       </span>
                     </div>
+
+                    {inlineNickId === user.device_id && (
+                      <div
+                        style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          className="input"
+                          style={{ flex: '1 1 160px', minWidth: 0, height: 34 }}
+                          autoFocus
+                          maxLength={60}
+                          placeholder="كنية الجهاز (مثل: تلفوني الشخصي)"
+                          value={inlineNickDraft}
+                          onChange={(e) => setInlineNickDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            e.stopPropagation();
+                            if (e.key === 'Enter') saveNickname(user, inlineNickDraft, { inline: true });
+                            if (e.key === 'Escape') setInlineNickId(null);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={inlineNickSaving}
+                          onClick={() => saveNickname(user, inlineNickDraft, { inline: true })}
+                        >
+                          <Save size={13} /> {inlineNickSaving ? 'جاري الحفظ...' : 'حفظ'}
+                        </button>
+                        {user.device_nickname && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            disabled={inlineNickSaving}
+                            onClick={() => saveNickname(user, '', { inline: true })}
+                          >
+                            <Trash2 size={13} /> مسح
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setInlineNickId(null)}
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    )}
 
                     {isOnline && user.current_screen && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -1639,6 +1749,15 @@ export function UsersTab({
                       );
                     })()}
                   </div>
+                  {selectedUser.device_nickname?.trim() && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, fontWeight: 700 }}>
+                      <Tag size={14} color="var(--amber)" />
+                      <span>{selectedUser.device_nickname.trim()}</span>
+                      <span style={{ fontWeight: 400, fontSize: '0.77rem', color: 'var(--text-muted)' }}>
+                        ({selectedUser.device_model || 'جهاز غير معروف'})
+                      </span>
+                    </div>
+                  )}
                   <div style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                     {selectedUser.device_model || 'جهاز غير معروف'} • v{selectedUser.app_version || '—'} (#{selectedUser.app_version_code || 1}) • آخر ظهور: {formatRelativeTimeAr(selectedUser.last_seen_at)}
                   </div>
@@ -1873,6 +1992,48 @@ export function UsersTab({
                   })}
                 </div>
               )}
+            </div>
+
+            {/* Device Nickname */}
+            <div className="glass-subcard" style={{ padding: 14 }}>
+              <div className="field-label" style={{ marginBottom: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Tag size={15} color="var(--amber)" />
+                  كنية الجهاز (Nickname)
+                </span>
+              </div>
+              <input
+                className="input"
+                style={{ marginBottom: 9 }}
+                maxLength={60}
+                placeholder="مثال: تلفوني الشخصي / جهاز المختبر"
+                value={nicknameDraft}
+                onChange={(e) => setNicknameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') saveNickname(selectedUser, nicknameDraft);
+                }}
+              />
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={savingNickname}
+                  onClick={() => saveNickname(selectedUser, nicknameDraft)}
+                >
+                  <Save size={14} />
+                  {savingNickname ? 'جاري الحفظ...' : 'حفظ الكنية'}
+                </button>
+                {selectedUser.device_nickname?.trim() && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={savingNickname}
+                    onClick={() => saveNickname(selectedUser, '')}
+                  >
+                    <Trash2 size={14} /> حذف الكنية
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Admin-Only Private Note */}
@@ -2746,7 +2907,7 @@ export function UsersTab({
       <ConfirmDialog
         open={Boolean(deleteUserTarget)}
         title="حذف الجهاز"
-        message={`هل أنت متأكد من حذف الجهاز "${deleteUserTarget?.user_code || ''}" (${deleteUserTarget?.device_model || 'جهاز غير معروف'}) نهائياً من قاعدة البيانات؟`}
+        message={`هل أنت متأكد من حذف الجهاز "${deleteUserTarget?.user_code || ''}" (${deleteUserTarget ? getDeviceDisplayInfo(deleteUserTarget).fullLabel : ''}) نهائياً من قاعدة البيانات؟`}
         confirmText="حذف الجهاز"
         busy={deletingUser}
         onConfirm={confirmDeleteUser}

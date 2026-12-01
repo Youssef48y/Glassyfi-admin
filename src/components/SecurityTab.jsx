@@ -9,7 +9,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { supabase, triggerSilentSync } from '../lib/supabase';
-import { formatDateAr, formatRelativeTimeAr } from '../lib/formatters';
+import { formatDateAr, formatRelativeTimeAr, getDeviceDisplayInfo } from '../lib/formatters';
 
 function severityMeta(sev) {
   const s = String(sev || 'high').toLowerCase();
@@ -260,7 +260,15 @@ export function SecurityTab({ securityAlerts, users, onRefresh, notify }) {
 
                 <div className="user-meta-line">
                   <span className="user-meta-item">
-                    <Smartphone size={14} /> {alert.device_model || 'غير معروف'}
+                    <Smartphone size={14} />{' '}
+                    {(() => {
+                      const dev = getDeviceDisplayInfo(
+                        alert.device_model,
+                        new Map(users.map((u) => [u.device_id, u])),
+                        alert.device_id,
+                      );
+                      return dev.hasNickname ? `🏷 ${dev.nickname} (${dev.model || 'غير معروف'})` : dev.model || 'غير معروف';
+                    })()}
                   </span>
                   <span className="user-meta-item mono" style={{ fontSize: '0.73rem' }}>
                     ID: {alert.device_id}
@@ -321,7 +329,7 @@ export function SecurityTab({ securityAlerts, users, onRefresh, notify }) {
                 <div>
                   <strong className="mono">{u.user_code}</strong>{' '}
                   <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-                    • {u.device_model || 'جهاز غير معروف'}
+                    • {getDeviceDisplayInfo(u).fullLabel}
                   </span>
                   <div style={{ fontSize: '0.78rem', color: 'var(--rose)', marginTop: 2 }}>
                     السبب: {u.suspicious_reason || 'نشاط غير طبيعي'}

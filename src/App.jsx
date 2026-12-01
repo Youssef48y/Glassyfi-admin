@@ -681,6 +681,7 @@ export default function App() {
         {activeTab === 'errors' && (
           <ErrorsTab
             appErrors={appErrors}
+            users={users}
             loading={dataLoading}
             onRefresh={fetchAllData}
             notify={notify}

@@ -14,7 +14,7 @@ import {
   Check,
 } from 'lucide-react';
 import { supabase, extractEdgeFunctionError } from '../lib/supabase';
-import { formatDateAr, formatRelativeTimeAr } from '../lib/formatters';
+import { formatDateAr, formatRelativeTimeAr, getDeviceDisplayInfo } from '../lib/formatters';
 import { ConfirmDialog } from './ConfirmDialog';
 
 export function LabFeedbackTab({
@@ -24,6 +24,11 @@ export function LabFeedbackTab({
   onRefresh,
   notify,
 }) {
+  const usersByDeviceId = useMemo(() => {
+    const map = new Map();
+    (users || []).forEach((u) => map.set(u.device_id, u));
+    return map;
+  }, [users]);
   const [subTab, setSubTab] = useState('lab'); // 'lab' | 'bugs' | 'suggestions'
   const [busyId, setBusyId] = useState('');
   const [copiedPhone, setCopiedPhone] = useState('');
@@ -211,7 +216,7 @@ export function LabFeedbackTab({
 
               <div className="user-meta-line">
                 <span className="user-meta-item">
-                  <Smartphone size={14} /> {item.device_model}
+                  <Smartphone size={14} /> {getDeviceDisplayInfo(item.device_model, usersByDeviceId, item.device_id).fullLabel}
                 </span>
                 {item.app_version && (
                   <span className="user-meta-item mono">v{item.app_version}</span>
@@ -333,7 +338,7 @@ export function LabFeedbackTab({
                       <Copy size={11} style={{ opacity: 0.7 }} />
                     </button>
                     <span className="user-meta-item">
-                      <Smartphone size={14} /> {app.device_model}
+                      <Smartphone size={14} /> {getDeviceDisplayInfo(app.device_model, usersByDeviceId, app.device_id).fullLabel}
                     </span>
                     <span className="user-meta-item">
                       <Clock size={14} /> {formatDateAr(app.created_at)}

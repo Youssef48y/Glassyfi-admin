@@ -27,6 +27,7 @@ import {
   isUserOutdated,
   getUserVersionStatus,
   getVersionPolicy,
+  getDeviceDisplayInfo,
 } from '../lib/formatters';
 import {
   MAX_SHOWS_OPTIONS,
@@ -164,6 +165,7 @@ function AudienceMultiSelect({
       (u) =>
         (u.user_code || '').toLowerCase().includes(q) ||
         (u.device_model || '').toLowerCase().includes(q) ||
+        (u.device_nickname || '').toLowerCase().includes(q) ||
         (u.admin_note || '').toLowerCase().includes(q),
     );
   }, [users, searchValue]);
@@ -246,7 +248,7 @@ function AudienceMultiSelect({
               type="search"
               className="input"
               style={{ padding: '8px 11px', fontSize: '0.82rem', flex: 1, minWidth: 200 }}
-              placeholder="ابحث بكود المستخدم أو نوع الهاتف أو الملاحظة..."
+              placeholder="ابحث بكنية الجهاز أو كود المستخدم أو نوع الهاتف أو الملاحظة..."
               value={searchValue}
               onChange={(e) => onSearchChange(e.target.value)}
             />
@@ -309,7 +311,9 @@ function AudienceMultiSelect({
                         )}
                       </div>
                       <div style={{ fontSize: '0.71rem', opacity: 0.78, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {u.device_model || 'جهاز غير معروف'}
+                        {getDeviceDisplayInfo(u).hasNickname
+                          ? `🏷 ${getDeviceDisplayInfo(u).nickname} (${getDeviceDisplayInfo(u).model || 'جهاز غير معروف'})`
+                          : getDeviceDisplayInfo(u).primaryTitle}
                         {u.admin_note ? ` • ${u.admin_note}` : ''}
                       </div>
                     </div>
@@ -370,6 +374,15 @@ export function NotificationsTab({
 
   const [deletePopupTarget, setDeletePopupTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+
+  const userNicknameMap = useMemo(() => {
+    const map = {};
+    users.forEach((u) => {
+      const nick = String(u.device_nickname || '').trim();
+      if (nick) map[u.device_id] = nick;
+    });
+    return map;
+  }, [users]);
 
   const userCodeMap = useMemo(() => {
     const map = {};
@@ -1239,7 +1252,9 @@ export function NotificationsTab({
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                         {targetedIds.slice(0, 6).map((devId) => (
                           <span key={devId} className="badge badge-neutral mono">
-                            {userCodeMap[devId] || devId.slice(0, 10)}
+                            {userNicknameMap[devId]
+                              ? `🏷 ${userNicknameMap[devId]} • ${userCodeMap[devId] || devId.slice(0, 10)}`
+                              : userCodeMap[devId] || devId.slice(0, 10)}
                           </span>
                         ))}
                         {targetedIds.length > 6 && (

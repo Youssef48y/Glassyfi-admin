@@ -20,16 +20,23 @@ import {
   formatDateAr,
   formatRelativeTimeAr,
   formatAndroidVersion,
+  getDeviceDisplayInfo,
 } from '../lib/formatters';
 import { getScreenLabelAr } from '../lib/constants';
 import { ConfirmDialog } from './ConfirmDialog';
 
 export function ErrorsTab({
   appErrors = [],
+  users = [],
   loading = false,
   onRefresh,
   notify,
 }) {
+  const usersByDeviceId = useMemo(() => {
+    const map = new Map();
+    (users || []).forEach((u) => map.set(u.device_id, u));
+    return map;
+  }, [users]);
   const [filter, setFilter] = useState('all'); // 'all' | 'unresolved' | 'fatal'
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState('');
@@ -59,6 +66,7 @@ export function ErrorsTab({
           e.stack_trace,
           e.user_code,
           e.device_model,
+          usersByDeviceId.get(e.device_id)?.device_nickname,
           e.android_version,
           e.app_version,
           e.screen_name,
@@ -71,7 +79,7 @@ export function ErrorsTab({
       }
       return true;
     });
-  }, [appErrors, filter, searchQuery]);
+  }, [appErrors, filter, searchQuery, usersByDeviceId]);
 
   async function handleToggleResolved(item) {
     setBusyId(item.id);
@@ -254,7 +262,10 @@ export function ErrorsTab({
                   </span>
                   <span className="user-meta-item">
                     <Smartphone size={14} />
-                    {item.device_model || 'جهاز غير معروف'}
+                    {(() => {
+                      const dev = getDeviceDisplayInfo(item.device_model, usersByDeviceId, item.device_id);
+                      return dev.hasNickname ? `🏷 ${dev.nickname} (${dev.model || 'جهاز غير معروف'})` : dev.primaryTitle;
+                    })()}
                   </span>
                   <span className="user-meta-item mono">
                     <Cpu size={14} />

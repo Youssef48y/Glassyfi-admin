@@ -27,6 +27,7 @@ import {
   RotateCcw,
   Star,
   Flame,
+  Palette,
 } from 'lucide-react';
 import { supabase, triggerSilentSync } from '../lib/supabase';
 import {
@@ -37,6 +38,7 @@ import {
 } from '../lib/constants';
 import { ToggleSwitch } from './ToggleSwitch';
 import { ConfirmDialog } from './ConfirmDialog';
+import { StyleControlsTab } from './StyleControlsTab';
 
 const ASPECT_OPTIONS = ['2x2', '4x2', '4x1'];
 
@@ -862,12 +864,14 @@ function QuickReorderRow({
 export function WidgetsTab({
   widgets,
   depthTools,
+  styleControls = [],
   dynamicWidgets = [],
   loading,
   onRefresh,
+  onRefreshStyleControls,
   notify,
 }) {
-  const [subTab, setSubTab] = useState('widgets'); // 'widgets' | 'depth' | 'dynamic'
+  const [subTab, setSubTab] = useState('widgets'); // 'widgets' | 'depth' | 'styles' | 'dynamic'
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [galleryView, setGalleryView] = useState('grouped'); // 'grouped' | 'flat_order' | 'most_used'
   const [audienceFilter, setAudienceFilter] = useState('all_filter');
@@ -1636,9 +1640,9 @@ export function WidgetsTab({
     <section>
       <div className="page-header">
         <div className="page-title-group">
-          <h1>الويدجيت وأدوات العمق</h1>
+          <h1>الويدجيت وأدوات العمق والثيمات</h1>
           <p>
-            تحكم فردي في {widgets.length} ويدجيت أصلية، و{depthTools.length} أداة عمق، وبناء ويدجيت JSON ديناميكية عن بُعد
+            تحكم فردي في {widgets.length} ويدجيت أصلية، و{depthTools.length} أداة عمق، و{styleControls.length} ثيم وخط، وويدجيت JSON عن بُعد
           </p>
         </div>
 
@@ -1661,6 +1665,14 @@ export function WidgetsTab({
           </button>
           <button
             type="button"
+            className={`segmented-btn${subTab === 'styles' ? ' active' : ''}`}
+            onClick={() => setSubTab('styles')}
+          >
+            <Palette size={15} />
+            الثيمات والخطوط ({styleControls.length})
+          </button>
+          <button
+            type="button"
             className={`segmented-btn${subTab === 'dynamic' ? ' active' : ''}`}
             onClick={() => setSubTab('dynamic')}
           >
@@ -1671,7 +1683,7 @@ export function WidgetsTab({
       </div>
 
       {/* Search & Filter Panel for Home Widgets & Depth Tools */}
-      {subTab !== 'dynamic' && (
+      {(subTab === 'widgets' || subTab === 'depth') && (
         <div className="glass-panel section-card" style={{ padding: 14 }}>
           <div className="form-grid cols-2" style={{ alignItems: 'center', marginBottom: subTab === 'widgets' ? 12 : 0 }}>
             <div className="input-with-icon">
@@ -1800,7 +1812,7 @@ export function WidgetsTab({
                 ترتيب المعرض الموحّد
                 <span className="chip-count">({widgets.length})</span>
               </button>
-              {['analog', 'digital_glass', 'dates', 'weather'].map((cat) => {
+              {['analog', 'digital_glass', 'dates', 'weather', 'apps'].map((cat) => {
                 const count = widgets.filter((w) => w.category === cat).length;
                 return (
                   <button
@@ -2124,7 +2136,17 @@ export function WidgetsTab({
           ))
         ))}
 
-      {/* Sub-tab 3: Dynamic JSON Widgets Builder & Manager */}
+      {/* Sub-tab 3: Style Controls (Themes, Clock Digits, AR/EN Fonts, Glass Clocks) */}
+      {subTab === 'styles' && (
+        <StyleControlsTab
+          styleControls={styleControls}
+          loading={loading}
+          onRefresh={onRefreshStyleControls || onRefresh}
+          notify={notify}
+        />
+      )}
+
+      {/* Sub-tab 4: Dynamic JSON Widgets Builder & Manager */}
       {subTab === 'dynamic' && (
         <>
           <form onSubmit={handleSaveDynamicWidget} className="glass-panel section-card">

@@ -40,7 +40,7 @@ const NAV_GROUPS = [
     label: 'المحتوى والميزات',
     items: [
       { id: 'wallpapers', label: 'الخلفيات', shortLabel: 'الخلفيات', icon: ImageIcon },
-      { id: 'widgets', label: 'الويدجيت وأدوات العمق', shortLabel: 'الويدجيت', icon: LayoutGrid },
+      { id: 'widgets', label: 'الويدجيت والثيمات', shortLabel: 'الويدجيت', icon: LayoutGrid },
     ],
   },
   {
@@ -75,6 +75,7 @@ const REALTIME_TABLES = [
   'wallpapers',
   'widgets_config',
   'depth_tools_config',
+  'style_controls',
   'dynamic_widgets',
   'faq_items',
   'popup_announcements',
@@ -99,6 +100,7 @@ export default function App() {
   const [wallpapers, setWallpapers] = useState([]);
   const [widgets, setWidgets] = useState([]);
   const [depthTools, setDepthTools] = useState([]);
+  const [styleControls, setStyleControls] = useState([]);
   const [dynamicWidgets, setDynamicWidgets] = useState([]);
   const [faqItems, setFaqItems] = useState([]);
   const [users, setUsers] = useState([]);
@@ -163,6 +165,16 @@ export default function App() {
             .select('*')
             .order('sort_order', { ascending: true });
           if (data) setDepthTools(data);
+          break;
+        }
+        case 'style_controls': {
+          const { data } = await supabase
+            .from('style_controls')
+            .select('*')
+            .order('category', { ascending: true })
+            .order('sort_order', { ascending: true })
+            .order('item_key', { ascending: true });
+          if (data) setStyleControls(data);
           break;
         }
         case 'dynamic_widgets': {
@@ -392,6 +404,7 @@ export default function App() {
     setWallpapers([]);
     setWidgets([]);
     setDepthTools([]);
+    setStyleControls([]);
     setDynamicWidgets([]);
     setFaqItems([]);
     setUsers([]);
@@ -641,9 +654,11 @@ export default function App() {
           <WidgetsTab
             widgets={widgets}
             depthTools={depthTools}
+            styleControls={styleControls}
             dynamicWidgets={dynamicWidgets}
             loading={dataLoading}
             onRefresh={fetchAllData}
+            onRefreshStyleControls={() => refreshTable('style_controls')}
             notify={notify}
           />
         )}

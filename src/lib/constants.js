@@ -41,6 +41,7 @@ export const WIDGET_CATEGORY_META = {
   digital_glass: { label: 'الساعات الزجاجية والرقمية', order: 2 },
   dates: { label: 'التواريخ والخط العربي', order: 3 },
   weather: { label: 'ويدجيت الطقس', order: 4 },
+  apps: { label: 'مجلدات التطبيقات', order: 5 },
 };
 
 export const DEPTH_GROUP_META = {

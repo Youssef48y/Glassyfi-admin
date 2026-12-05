@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   FolderKanban,
@@ -21,6 +21,9 @@ import {
   Link2,
   HardDrive,
   RotateCcw,
+  Pencil,
+  Save,
+  Scissors,
 } from 'lucide-react';
 import { supabase, triggerSilentSync, WALLPAPERS_BUCKET } from '../lib/supabase';
 import {
@@ -36,6 +39,7 @@ import { slugifyCategory } from '../lib/formatters';
 import { AUDIENCE_OPTIONS, getAudienceBadge } from '../lib/constants';
 import { ToggleSwitch } from './ToggleSwitch';
 import { ConfirmDialog } from './ConfirmDialog';
+import { LosslessImagePickerField } from './LosslessImagePickerField';
 
 const WALLPAPER_TYPES = [
   { value: 'depth', label: 'عمق Depth', icon: Layers },
@@ -59,7 +63,21 @@ const INITIAL_FORM = {
   is_pro: false,
   is_active: true,
   supports_auto_day_night: true,
+  foreground_url: '',
+  night_foreground_url: '',
 };
+
+async function removeCutoutPathsQuietly(paths) {
+  const unique = Array.from(
+    new Set((paths || []).filter((p) => typeof p === 'string' && p.startsWith('cutouts/'))),
+  );
+  if (unique.length === 0) return;
+  try {
+    await supabase.storage.from(WALLPAPERS_BUCKET).remove(unique);
+  } catch {
+    // Non-fatal cleanup error
+  }
+}
 
 function isHttpUrl(url) {
   return typeof url === 'string' && /^https?:\/\//i.test(url);
@@ -90,6 +108,17 @@ export function WallpapersTab({
   const [nightPreview, setNightPreview] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadStage, setUploadStage] = useState('');
+  const [fgUploading, setFgUploading] = useState(false);
+  const [nightFgUploading, setNightFgUploading] = useState(false);
+  const addCutoutPathsRef = useRef([]);
+
+  // Edit wallpaper modal state
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editFgUploading, setEditFgUploading] = useState(false);
+  const [editNightFgUploading, setEditNightFgUploading] = useState(false);
+  const editCutoutPathsRef = useRef([]);
 
   // Card states
   const [busyCardIds, setBusyCardIds] = useState({});
@@ -248,7 +277,11 @@ export function WallpapersTab({
     setNightPreview(URL.createObjectURL(file));
   }
 
-  function resetUploadForm() {
+  function resetUploadForm({ cleanupOrphans = false } = {}) {
+    if (cleanupOrphans && addCutoutPathsRef.current.length > 0) {
+      removeCutoutPathsQuietly(addCutoutPathsRef.current);
+    }
+    addCutoutPathsRef.current = [];
     if (dayPreview) URL.revokeObjectURL(dayPreview);
     if (nightPreview) URL.revokeObjectURL(nightPreview);
     setDayFile(null);
@@ -259,6 +292,100 @@ export function WallpapersTab({
       ...INITIAL_FORM,
       category_slug: categories[0]?.slug || 'depth',
     });
+  }
+
+  function openEditModal(wp) {
+    editCutoutPathsRef.current = [];
+    setEditTarget(wp);
+    setEditForm({
+      title_ar: wp.title_ar || '',
+      title_en: wp.title_en || '',
+      category_slug: wp.category_slug || categories[0]?.slug || 'depth',
+      wallpaper_type: wp.wallpaper_type || 'depth',
+      target_audience: wp.target_audience || 'all',
+      sort_order: wp.sort_order ?? 0,
+      foreground_url: wp.foreground_url || '',
+      night_foreground_url: wp.night_foreground_url || '',
+    });
+  }
+
+  function closeEditModal({ cleanupOrphans = true } = {}) {
+    if (editSaving || editFgUploading || editNightFgUploading) return;
+    if (cleanupOrphans && editCutoutPathsRef.current.length > 0) {
+      removeCutoutPathsQuietly(editCutoutPathsRef.current);
+    }
+    editCutoutPathsRef.current = [];
+    setEditTarget(null);
+    setEditForm(null);
+  }
+
+  async function handleSaveEditWallpaper(e) {
+    e.preventDefault();
+    if (!editTarget || !editForm) return;
+    const titleAr = editForm.title_ar.trim();
+    if (!titleAr) {
+      notify('يرجى إدخال عنوان الخلفية بالعربية', 'error');
+      return;
+    }
+
+    const supportsDepth = hasDepthSupport(editForm.wallpaper_type);
+    const isDepthDual = editForm.wallpaper_type === 'depth_dual_day_night';
+    const cleanFgUrl = supportsDepth ? editForm.foreground_url.trim() || null : null;
+    const cleanNightFgUrl = isDepthDual ? editForm.night_foreground_url.trim() || null : null;
+
+    if (cleanFgUrl && !isHttpUrl(cleanFgUrl)) {
+      notify('يرجى إدخال رابط HTTPS صالح لطبقة العزل الجاهزة', 'error');
+      return;
+    }
+    if (cleanNightFgUrl && !isHttpUrl(cleanNightFgUrl)) {
+      notify('يرجى إدخال رابط HTTPS صالح لطبقة عزل الليل الجاهزة', 'error');
+      return;
+    }
+
+    setEditSaving(true);
+    try {
+      const payload = {
+        title_ar: titleAr,
+        title_en: editForm.title_en.trim() || null,
+        category_slug: editForm.category_slug || null,
+        target_audience: editForm.target_audience || 'all',
+        sort_order: Number(editForm.sort_order) || 0,
+        foreground_url: cleanFgUrl,
+        night_foreground_url: cleanNightFgUrl,
+      };
+      if (!editTarget.is_builtin) {
+        payload.wallpaper_type = editForm.wallpaper_type;
+      }
+
+      const { error } = await supabase
+        .from('wallpapers')
+        .update(payload)
+        .eq('id', editTarget.id);
+      if (error) throw error;
+
+      const keptPaths = new Set(
+        [extractStoragePath(cleanFgUrl), extractStoragePath(cleanNightFgUrl)].filter(Boolean),
+      );
+      const stalePaths = [
+        ...editCutoutPathsRef.current,
+        extractStoragePath(editTarget.foreground_url?.trim()),
+        extractStoragePath(editTarget.night_foreground_url?.trim()),
+      ].filter((p) => p && !keptPaths.has(p));
+      if (stalePaths.length > 0) {
+        removeCutoutPathsQuietly(stalePaths);
+      }
+
+      editCutoutPathsRef.current = [];
+      setEditTarget(null);
+      setEditForm(null);
+      triggerSilentSync({ topic: 'all_users' });
+      notify('تم تحديث الخلفية ومزامنة التطبيقات فورياً', 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(`تعذر تحديث الخلفية: ${err.message}`, 'error');
+    } finally {
+      setEditSaving(false);
+    }
   }
 
   async function uploadToBucket(path, fileOrBlob, contentType) {
@@ -299,6 +426,20 @@ export function WallpapersTab({
       return;
     }
 
+    const supportsDepth = hasDepthSupport(form.wallpaper_type);
+    const isDepthDual = form.wallpaper_type === 'depth_dual_day_night';
+    const foregroundUrl = supportsDepth ? form.foreground_url.trim() || null : null;
+    const nightForegroundUrl = isDepthDual ? form.night_foreground_url.trim() || null : null;
+
+    if (foregroundUrl && !isHttpUrl(foregroundUrl)) {
+      notify('يرجى إدخال رابط HTTPS صالح لطبقة العزل الجاهزة', 'error');
+      return;
+    }
+    if (nightForegroundUrl && !isHttpUrl(nightForegroundUrl)) {
+      notify('يرجى إدخال رابط HTTPS صالح لطبقة عزل الليل الجاهزة', 'error');
+      return;
+    }
+
     const uploadedPaths = [];
     setUploading(true);
     try {
@@ -335,6 +476,8 @@ export function WallpapersTab({
         target_audience: form.target_audience,
         image_url: imageUrl,
         night_image_url: nightImageUrl,
+        foreground_url: foregroundUrl,
+        night_foreground_url: nightForegroundUrl,
         thumbnail_url: thumbnailUrl,
         badge_type: badgeType,
         is_new: form.is_new,
@@ -350,9 +493,17 @@ export function WallpapersTab({
 
       if (insertError) throw insertError;
 
+      const keptCutoutPaths = new Set(
+        [extractStoragePath(foregroundUrl), extractStoragePath(nightForegroundUrl)].filter(Boolean),
+      );
+      const orphanCutouts = addCutoutPathsRef.current.filter((p) => !keptCutoutPaths.has(p));
+      if (orphanCutouts.length > 0) {
+        removeCutoutPathsQuietly(orphanCutouts);
+      }
+
       triggerSilentSync({ topic: 'all_users' });
       notify('تم رفع الخلفية الأصلية ومزامنة التطبيقات فورياً', 'success');
-      resetUploadForm();
+      resetUploadForm({ cleanupOrphans: false });
       setShowAddForm(false);
       await onRefresh();
     } catch (err) {
@@ -445,6 +596,8 @@ export function WallpapersTab({
             [
               extractStoragePath(deleteTarget.image_url?.trim()),
               extractStoragePath(deleteTarget.night_image_url?.trim()),
+              extractStoragePath(deleteTarget.foreground_url?.trim()),
+              extractStoragePath(deleteTarget.night_foreground_url?.trim()),
               extractStoragePath(deleteTarget.thumbnail_url?.trim()),
             ].filter(Boolean),
           ),
@@ -583,7 +736,15 @@ export function WallpapersTab({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => setShowAddForm((prev) => !prev)}
+            disabled={showAddForm && (uploading || fgUploading || nightFgUploading)}
+            onClick={() => {
+              if (showAddForm) {
+                resetUploadForm({ cleanupOrphans: true });
+                setShowAddForm(false);
+              } else {
+                setShowAddForm(true);
+              }
+            }}
           >
             {showAddForm ? <X size={16} /> : <Plus size={16} />}
             {showAddForm ? 'إغلاق النموذج' : 'إضافة خلفية جديدة'}
@@ -782,6 +943,83 @@ export function WallpapersTab({
             )}
           </div>
 
+          {hasDepthSupport(form.wallpaper_type) && (
+            <div className="cutout-section-box">
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 6,
+                  marginBottom: 12,
+                }}
+              >
+                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.88rem' }}>
+                  <Scissors size={15} color="var(--emerald)" />
+                  طبقات العزل الجاهزة (PNG شفاف — اختياري)
+                </strong>
+                <span className="field-hint">
+                  تُرفع كملف PNG أصلي بدون ضغط لتسريع العزل ودقته في التطبيق
+                </span>
+              </div>
+
+              <div
+                className={`form-grid ${form.wallpaper_type === 'depth_dual_day_night' ? 'cols-2' : ''}`}
+              >
+                <LosslessImagePickerField
+                  id="wp-foreground-url"
+                  label="طبقة العزل الجاهزة (PNG شفاف)"
+                  hint={
+                    form.wallpaper_type === 'depth_dual_day_night'
+                      ? '(اختياري — لنسخة النهار)'
+                      : '(اختياري — PNG أصلي بدون ضغط)'
+                  }
+                  value={form.foreground_url}
+                  onChange={(url) => setForm((p) => ({ ...p, foreground_url: url }))}
+                  onUploadingChange={setFgUploading}
+                  onUploadedUrl={(_url, path) => {
+                    if (path) addCutoutPathsRef.current.push(path);
+                  }}
+                  notify={notify}
+                  disabled={uploading}
+                  accept="image/png"
+                  storageFolder="cutouts"
+                  pngOnly
+                  checkerboard
+                  buttonLabel="رفع PNG شفاف"
+                  removeLabel="إزالة طبقة العزل"
+                  previewMaxHeight={190}
+                  placeholder="https://.../cutout.png"
+                />
+
+                {form.wallpaper_type === 'depth_dual_day_night' && (
+                  <LosslessImagePickerField
+                    id="wp-night-foreground-url"
+                    label="طبقة عزل الليل الجاهزة (PNG شفاف)"
+                    hint="(اختياري — لنسخة الليل)"
+                    value={form.night_foreground_url}
+                    onChange={(url) => setForm((p) => ({ ...p, night_foreground_url: url }))}
+                    onUploadingChange={setNightFgUploading}
+                    onUploadedUrl={(_url, path) => {
+                      if (path) addCutoutPathsRef.current.push(path);
+                    }}
+                    notify={notify}
+                    disabled={uploading}
+                    accept="image/png"
+                    storageFolder="cutouts"
+                    pngOnly
+                    checkerboard
+                    buttonLabel="رفع PNG الليل"
+                    removeLabel="إزالة عزل الليل"
+                    previewMaxHeight={190}
+                    placeholder="https://.../night_cutout.png"
+                  />
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="form-grid cols-2" style={{ marginBottom: 16 }}>
             <div className="switch-row">
               <div className="switch-meta">
@@ -869,15 +1107,19 @@ export function WallpapersTab({
             <button
               type="button"
               className="btn btn-secondary"
-              disabled={uploading}
+              disabled={uploading || fgUploading || nightFgUploading}
               onClick={() => {
-                resetUploadForm();
+                resetUploadForm({ cleanupOrphans: true });
                 setShowAddForm(false);
               }}
             >
               إلغاء
             </button>
-            <button type="submit" className="btn btn-primary" disabled={uploading}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={uploading || fgUploading || nightFgUploading}
+            >
               {uploading ? (
                 <>
                   <Loader2 size={16} className="spinner" />
@@ -1058,6 +1300,18 @@ export function WallpapersTab({
                           {audBadge.label}
                         </span>
                       )}
+                      {Boolean(wp.foreground_url?.trim()) && (
+                        <span
+                          className="badge badge-emerald"
+                          title={
+                            wp.night_foreground_url?.trim()
+                              ? 'تحتوي على طبقتي عزل جاهزتين (نهار وليل)'
+                              : 'تحتوي على طبقة عزل PNG شفافة جاهزة'
+                          }
+                        >
+                          عزل جاهز ✓
+                        </span>
+                      )}
                       {wp.is_pro && (
                         <span
                           className="wallpaper-media-pill"
@@ -1104,33 +1358,46 @@ export function WallpapersTab({
                       </p>
                     </div>
 
-                    {wp.is_builtin && !wp.is_active ? (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                       <button
                         type="button"
-                        className="btn btn-emerald btn-sm"
+                        className="btn btn-secondary btn-icon"
+                        style={{ width: 32, height: 32 }}
                         disabled={isBusy}
-                        onClick={() => handleToggleFlag(wp, 'is_active')}
-                        title="استعادة الخلفية وإظهارها مجدداً"
+                        onClick={() => openEditModal(wp)}
+                        aria-label={`تعديل ${wp.title_ar}`}
+                        title={isDepth ? 'تعديل الخلفية / طبقة العزل الجاهزة' : 'تعديل الخلفية'}
                       >
-                        <RotateCcw size={13} /> استعادة
+                        <Pencil size={13} />
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-icon"
-                        style={{ width: 32, height: 32, flexShrink: 0 }}
-                        disabled={isBusy}
-                        onClick={() => setDeleteTarget(wp)}
-                        aria-label={wp.is_builtin ? `إخفاء ${wp.title_ar}` : `حذف ${wp.title_ar}`}
-                        title={
-                          wp.is_builtin
-                            ? 'إخفاء / إزالة من التطبيق (قابل للاستعادة من فلتر المخفية)'
-                            : 'حذف الخلفية نهائياً'
-                        }
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
+                      {wp.is_builtin && !wp.is_active ? (
+                        <button
+                          type="button"
+                          className="btn btn-emerald btn-sm"
+                          disabled={isBusy}
+                          onClick={() => handleToggleFlag(wp, 'is_active')}
+                          title="استعادة الخلفية وإظهارها مجدداً"
+                        >
+                          <RotateCcw size={13} /> استعادة
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-icon"
+                          style={{ width: 32, height: 32 }}
+                          disabled={isBusy}
+                          onClick={() => setDeleteTarget(wp)}
+                          aria-label={wp.is_builtin ? `إخفاء ${wp.title_ar}` : `حذف ${wp.title_ar}`}
+                          title={
+                            wp.is_builtin
+                              ? 'إخفاء / إزالة من التطبيق (قابل للاستعادة من فلتر المخفية)'
+                              : 'حذف الخلفية نهائياً'
+                          }
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Quick toggles */}
@@ -1260,6 +1527,241 @@ export function WallpapersTab({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {/* Edit Wallpaper Modal (includes pre-cutout PNG upload fields for depth wallpapers) */}
+      {editTarget && editForm && (
+        <div
+          className="modal-backdrop"
+          onClick={() => closeEditModal({ cleanupOrphans: true })}
+        >
+          <div
+            className="modal-box"
+            style={{ maxWidth: 680 }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`تعديل الخلفية ${editTarget.title_ar}`}
+          >
+            <div className="modal-head">
+              <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <Pencil size={17} />
+                تعديل الخلفية
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                disabled={editSaving || editFgUploading || editNightFgUploading}
+                onClick={() => closeEditModal({ cleanupOrphans: true })}
+                aria-label="إغلاق"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditWallpaper}>
+              <div className="form-grid cols-2" style={{ marginBottom: 14 }}>
+                <div className="field">
+                  <label className="field-label" htmlFor="edit-wp-ar">
+                    العنوان بالعربية *
+                  </label>
+                  <input
+                    id="edit-wp-ar"
+                    className="input"
+                    value={editForm.title_ar}
+                    onChange={(e) => setEditForm((p) => ({ ...p, title_ar: e.target.value }))}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label className="field-label" htmlFor="edit-wp-en">
+                    العنوان بالإنجليزية <span className="field-hint">(اختياري)</span>
+                  </label>
+                  <input
+                    id="edit-wp-en"
+                    className="input ltr"
+                    value={editForm.title_en}
+                    onChange={(e) => setEditForm((p) => ({ ...p, title_en: e.target.value }))}
+                  />
+                </div>
+
+                <div className="field">
+                  <label className="field-label" htmlFor="edit-wp-cat">
+                    القسم
+                  </label>
+                  <select
+                    id="edit-wp-cat"
+                    className="select"
+                    value={editForm.category_slug}
+                    onChange={(e) => setEditForm((p) => ({ ...p, category_slug: e.target.value }))}
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat.slug} value={cat.slug}>
+                        {cat.name_ar} ({cat.name_en})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label className="field-label" htmlFor="edit-wp-sort">
+                    ترتيب العرض
+                  </label>
+                  <input
+                    id="edit-wp-sort"
+                    type="number"
+                    className="input mono"
+                    value={editForm.sort_order}
+                    onChange={(e) => setEditForm((p) => ({ ...p, sort_order: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              {!editTarget.is_builtin && (
+                <div className="field" style={{ marginBottom: 14 }}>
+                  <span className="field-label">نوع الخلفية</span>
+                  <div className="segmented">
+                    {WALLPAPER_TYPES.map((t) => {
+                      const Icon = t.icon;
+                      const needsNight = hasNightVariant(t.value) && !editTarget.night_image_url;
+                      return (
+                        <button
+                          key={t.value}
+                          type="button"
+                          disabled={needsNight}
+                          className={`segmented-btn${editForm.wallpaper_type === t.value ? ' active' : ''}`}
+                          onClick={() => setEditForm((p) => ({ ...p, wallpaper_type: t.value }))}
+                          title={needsNight ? 'تتطلب هذه الصيغة وجود صورة ليل مرفوعة' : t.label}
+                        >
+                          <Icon size={14} />
+                          {t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="field" style={{ marginBottom: 14 }}>
+                <span className="field-label">الجمهور المستهدف</span>
+                <div className="segmented">
+                  {AUDIENCE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`segmented-btn${editForm.target_audience === opt.value ? ' active' : ''}`}
+                      onClick={() => setEditForm((p) => ({ ...p, target_audience: opt.value }))}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {hasDepthSupport(editForm.wallpaper_type) && (
+                <div className="cutout-section-box">
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      marginBottom: 12,
+                    }}
+                  >
+                    <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.88rem' }}>
+                      <Scissors size={15} color="var(--emerald)" />
+                      طبقات العزل الجاهزة (PNG شفاف — اختياري)
+                    </strong>
+                    {editForm.foreground_url?.trim() && (
+                      <span className="badge badge-emerald">عزل جاهز ✓</span>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <LosslessImagePickerField
+                      id="edit-wp-foreground-url"
+                      label="طبقة العزل الجاهزة (PNG شفاف)"
+                      hint={
+                        editForm.wallpaper_type === 'depth_dual_day_night'
+                          ? '(اختياري — لنسخة النهار)'
+                          : '(اختياري — PNG أصلي بدون ضغط)'
+                      }
+                      value={editForm.foreground_url}
+                      onChange={(url) => setEditForm((p) => ({ ...p, foreground_url: url }))}
+                      onUploadingChange={setEditFgUploading}
+                      onUploadedUrl={(_url, path) => {
+                        if (path) editCutoutPathsRef.current.push(path);
+                      }}
+                      notify={notify}
+                      disabled={editSaving}
+                      accept="image/png"
+                      storageFolder="cutouts"
+                      pngOnly
+                      checkerboard
+                      buttonLabel="رفع PNG شفاف"
+                      removeLabel="إزالة طبقة العزل"
+                      previewMaxHeight={200}
+                      placeholder="https://.../cutout.png"
+                    />
+
+                    {editForm.wallpaper_type === 'depth_dual_day_night' && (
+                      <LosslessImagePickerField
+                        id="edit-wp-night-foreground-url"
+                        label="طبقة عزل الليل الجاهزة (PNG شفاف)"
+                        hint="(اختياري — لنسخة الليل)"
+                        value={editForm.night_foreground_url}
+                        onChange={(url) => setEditForm((p) => ({ ...p, night_foreground_url: url }))}
+                        onUploadingChange={setEditNightFgUploading}
+                        onUploadedUrl={(_url, path) => {
+                          if (path) editCutoutPathsRef.current.push(path);
+                        }}
+                        notify={notify}
+                        disabled={editSaving}
+                        accept="image/png"
+                        storageFolder="cutouts"
+                        pngOnly
+                        checkerboard
+                        buttonLabel="رفع PNG الليل"
+                        removeLabel="إزالة عزل الليل"
+                        previewMaxHeight={200}
+                        placeholder="https://.../night_cutout.png"
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={editSaving || editFgUploading || editNightFgUploading}
+                  onClick={() => closeEditModal({ cleanupOrphans: true })}
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={editSaving || editFgUploading || editNightFgUploading}
+                >
+                  {editSaving ? (
+                    <>
+                      <Loader2 size={15} className="spinner" /> جاري الحفظ...
+                    </>
+                  ) : (
+                    <>
+                      <Save size={15} /> حفظ التعديلات
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

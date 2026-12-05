@@ -20,8 +20,15 @@ export function LosslessImagePickerField({
   placeholder = 'https://...',
   maxBytes = DEFAULT_MAX_BYTES,
   onUploadingChange,
+  onUploadedUrl,
   showPreview = true,
   previewMaxHeight = 160,
+  accept = 'image/*',
+  storageFolder = 'media',
+  pngOnly = false,
+  checkerboard = false,
+  removeLabel = 'إزالة الصورة',
+  buttonLabel = 'اختيار من المعرض',
 }) {
   const [uploading, setUploading] = useState(false);
   const [previewError, setPreviewError] = useState(false);
@@ -36,7 +43,16 @@ export function LosslessImagePickerField({
     if (!file) return;
 
     try {
-      if (file.type && !file.type.startsWith('image/')) {
+      if (pngOnly) {
+        const nameLower = String(file.name || '').toLowerCase();
+        const isPng =
+          file.type === 'image/png' ||
+          ((!file.type || file.type === 'application/octet-stream') && nameLower.endsWith('.png'));
+        if (!isPng) {
+          notify?.('يرجى اختيار ملف PNG شفاف فقط (.png)', 'error');
+          return;
+        }
+      } else if (file.type && !file.type.startsWith('image/')) {
         notify?.('يرجى اختيار ملف صورة صالح من المعرض', 'error');
         return;
       }
@@ -48,20 +64,22 @@ export function LosslessImagePickerField({
         return;
       }
 
-      const ext = getExtensionFromFile(file);
-      const contentType =
-        file.type ||
-        (ext === 'png'
-          ? 'image/png'
-          : ext === 'webp'
-            ? 'image/webp'
-            : 'image/jpeg');
+      const ext = pngOnly ? 'png' : getExtensionFromFile(file);
+      const contentType = pngOnly
+        ? 'image/png'
+        : file.type ||
+          (ext === 'png'
+            ? 'image/png'
+            : ext === 'webp'
+              ? 'image/webp'
+              : 'image/jpeg');
 
       setUploading(true);
       onUploadingChange?.(true);
 
       // Upload the 100% untouched original File object byte-for-byte (ZERO canvas compression/resizing)
-      const storagePath = `media/${generateUniqueId()}.${ext}`;
+      const folder = String(storageFolder || 'media').replace(/^\/+|\/+$/g, '') || 'media';
+      const storagePath = `${folder}/${generateUniqueId()}.${ext}`;
       const { error: uploadError } = await supabase.storage
         .from(WALLPAPERS_BUCKET)
         .upload(storagePath, file, {
@@ -83,10 +101,13 @@ export function LosslessImagePickerField({
       }
 
       onChange(urlData.publicUrl);
+      onUploadedUrl?.(urlData.publicUrl, storagePath);
       setUploadedSize(file.size);
       setPreviewError(false);
       notify?.(
-        `تم رفع الصورة الأصلية بدون ضغط (${formatFileSize(file.size)}) بنجاح 🖼️`,
+        pngOnly
+          ? `تم رفع طبقة العزل PNG الأصلية بدون ضغط (${formatFileSize(file.size)}) بنجاح`
+          : `تم رفع الصورة الأصلية بدون ضغط (${formatFileSize(file.size)}) بنجاح 🖼️`,
         'success',
       );
     } catch (err) {
@@ -103,7 +124,7 @@ export function LosslessImagePickerField({
   return (
     <div className="field">
       <div className="field-label">
-        <label htmlFor={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <label htmlFor={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <ImageIcon size={14} />
           {label}
           {hint && <span className="field-hint">{hint}</span>}
@@ -118,7 +139,7 @@ export function LosslessImagePickerField({
         >
           <input
             type="file"
-            accept="image/*"
+            accept={accept}
             style={{ display: 'none' }}
             disabled={disabled || uploading}
             onChange={handleFileSelect}
@@ -129,7 +150,7 @@ export function LosslessImagePickerField({
             </>
           ) : (
             <>
-              <Upload size={13} /> اختيار من المعرض
+              <Upload size={13} /> {buttonLabel}
             </>
           )}
         </label>
@@ -158,8 +179,8 @@ export function LosslessImagePickerField({
               setUploadedSize(null);
               onChange('');
             }}
-            title="مسح رابط الصورة"
-            aria-label="مسح رابط الصورة"
+            title={removeLabel}
+            aria-label={removeLabel}
           >
             <X size={15} />
           </button>
@@ -173,13 +194,43 @@ export function LosslessImagePickerField({
       )}
 
       {showPreview && trimmed && !previewError && (
-        <img
-          src={trimmed}
-          alt="معاينة الصورة"
-          className="push-preview-img"
-          style={{ maxHeight: previewMaxHeight, marginTop: 6 }}
-          onError={() => setPreviewError(true)}
-        />
+        checkerboard ? (
+          <div className="cutout-preview-wrap" style={{ marginTop: 8 }}>
+            <div className="cutout-checkerboard" style={{ maxHeight: previewMaxHeight }}>
+              <img
+                src={trimmed}
+                alt="معاينة طبقة العزل الشفافة"
+                style={{ maxHeight: previewMaxHeight - 16 }}
+                onError={() => setPreviewError(true)}
+              />
+            </div>
+            <div className="cutout-preview-bar">
+              <span className="field-hint" style={{ color: 'var(--emerald)' }}>
+                معاينة الشفافية (PNG شفاف)
+              </span>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                disabled={disabled || uploading}
+                onClick={() => {
+                  setUploadedSize(null);
+                  onChange('');
+                }}
+              >
+                <X size={13} /> {removeLabel}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <img
+            src={trimmed}
+            alt="معاينة الصورة"
+            className="push-preview-img"
+            style={{ maxHeight: previewMaxHeight, marginTop: 6 }}
+            onError={() => setPreviewError(true)}
+          />
+        )
       )}
     </div>
   );

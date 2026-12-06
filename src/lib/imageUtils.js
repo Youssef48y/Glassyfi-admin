@@ -1,4 +1,4 @@
-import { SUPABASE_URL, WALLPAPERS_BUCKET } from './supabase';
+import { supabase, SUPABASE_URL, WALLPAPERS_BUCKET } from './supabase';
 
 export const MAX_WALLPAPER_BYTES = 25 * 1024 * 1024; // 25MB
 export const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -99,4 +99,42 @@ export function generateUniqueId() {
     return crypto.randomUUID();
   }
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Uploads an untouched File or lossless Blob byte-for-byte into the wallpapers Supabase bucket.
+ */
+export async function uploadLosslessToBucket(
+  fileOrBlob,
+  { folder = 'cutouts', ext = 'png', contentType = 'image/png' } = {},
+) {
+  const cleanFolder = String(folder || 'media').replace(/^\/+|\/+$/g, '') || 'media';
+  const cleanExt = String(ext || 'png').replace(/^\.+/, '').toLowerCase() || 'png';
+  const storagePath = `${cleanFolder}/${generateUniqueId()}.${cleanExt}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(WALLPAPERS_BUCKET)
+    .upload(storagePath, fileOrBlob, {
+      contentType,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw new Error(uploadError.message || 'فشل رفع الملف إلى التخزين السحابي');
+  }
+
+  const { data: urlData } = supabase.storage
+    .from(WALLPAPERS_BUCKET)
+    .getPublicUrl(storagePath);
+
+  if (!urlData?.publicUrl) {
+    throw new Error('تعذر استخراج الرابط العام للملف المرفوع');
+  }
+
+  return {
+    publicUrl: urlData.publicUrl,
+    storagePath,
+    byteSize: fileOrBlob?.size || 0,
+  };
 }

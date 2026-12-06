@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Upload, Loader2, X, Image as ImageIcon } from 'lucide-react';
-import { supabase, WALLPAPERS_BUCKET } from '../lib/supabase';
 import {
   formatFileSize,
   getExtensionFromFile,
-  generateUniqueId,
+  uploadLosslessToBucket,
 } from '../lib/imageUtils';
 
 const DEFAULT_MAX_BYTES = 25 * 1024 * 1024; // 25MB
@@ -78,30 +77,14 @@ export function LosslessImagePickerField({
       onUploadingChange?.(true);
 
       // Upload the 100% untouched original File object byte-for-byte (ZERO canvas compression/resizing)
-      const folder = String(storageFolder || 'media').replace(/^\/+|\/+$/g, '') || 'media';
-      const storagePath = `${folder}/${generateUniqueId()}.${ext}`;
-      const { error: uploadError } = await supabase.storage
-        .from(WALLPAPERS_BUCKET)
-        .upload(storagePath, file, {
-          contentType,
-          cacheControl: '31536000',
-          upsert: false,
-        });
+      const { publicUrl, storagePath } = await uploadLosslessToBucket(file, {
+        folder: storageFolder || 'media',
+        ext,
+        contentType,
+      });
 
-      if (uploadError) {
-        throw new Error(uploadError.message || 'فشل رفع الصورة إلى التخزين السحابي');
-      }
-
-      const { data: urlData } = supabase.storage
-        .from(WALLPAPERS_BUCKET)
-        .getPublicUrl(storagePath);
-
-      if (!urlData?.publicUrl) {
-        throw new Error('تعذر استخراج الرابط العام للصورة المرفوعة');
-      }
-
-      onChange(urlData.publicUrl);
-      onUploadedUrl?.(urlData.publicUrl, storagePath);
+      onChange(publicUrl);
+      onUploadedUrl?.(publicUrl, storagePath);
       setUploadedSize(file.size);
       setPreviewError(false);
       notify?.(

@@ -24,6 +24,7 @@ import {
   Pencil,
   Save,
   Scissors,
+  Paintbrush,
 } from 'lucide-react';
 import { supabase, triggerSilentSync, WALLPAPERS_BUCKET } from '../lib/supabase';
 import {
@@ -40,6 +41,7 @@ import { AUDIENCE_OPTIONS, getAudienceBadge } from '../lib/constants';
 import { ToggleSwitch } from './ToggleSwitch';
 import { ConfirmDialog } from './ConfirmDialog';
 import { LosslessImagePickerField } from './LosslessImagePickerField';
+import { DepthCutoutStudioModal } from './DepthCutoutStudioModal';
 
 const WALLPAPER_TYPES = [
   { value: 'depth', label: 'عمق Depth', icon: Layers },
@@ -63,6 +65,7 @@ const INITIAL_FORM = {
   is_pro: false,
   is_active: true,
   supports_auto_day_night: true,
+  allow_user_cutout_edit: false,
   foreground_url: '',
   night_foreground_url: '',
 };
@@ -119,6 +122,10 @@ export function WallpapersTab({
   const [editFgUploading, setEditFgUploading] = useState(false);
   const [editNightFgUploading, setEditNightFgUploading] = useState(false);
   const editCutoutPathsRef = useRef([]);
+
+  // In-browser Depth Cutout Studio modal state
+  // { mode: 'add' | 'edit' | 'card', variant: 'day' | 'night', wallpaper?: object, sourceFile?: File, sourceUrl?: string, existingForegroundUrl?: string, title?: string }
+  const [cutoutStudio, setCutoutStudio] = useState(null);
 
   // Card states
   const [busyCardIds, setBusyCardIds] = useState({});
@@ -304,9 +311,63 @@ export function WallpapersTab({
       wallpaper_type: wp.wallpaper_type || 'depth',
       target_audience: wp.target_audience || 'all',
       sort_order: wp.sort_order ?? 0,
+      allow_user_cutout_edit: Boolean(wp.allow_user_cutout_edit),
       foreground_url: wp.foreground_url || '',
       night_foreground_url: wp.night_foreground_url || '',
     });
+  }
+
+  async function handleCutoutStudioSaved({ publicUrl, storagePath, byteSize, variant }) {
+    if (!cutoutStudio) return;
+    const isNight = variant === 'night';
+    const fieldName = isNight ? 'night_foreground_url' : 'foreground_url';
+
+    if (cutoutStudio.mode === 'add') {
+      if (storagePath) addCutoutPathsRef.current.push(storagePath);
+      setForm((prev) => ({ ...prev, [fieldName]: publicUrl }));
+      triggerSilentSync({ topic: 'all_users' });
+      notify(
+        `تم رفع ${isNight ? 'طبقة عزل الليل' : 'طبقة العزل الجاهزة'} (${formatFileSize(byteSize)}) وتعبئة الرابط تلقائياً ✨`,
+        'success',
+      );
+      return;
+    }
+
+    if (cutoutStudio.mode === 'edit') {
+      if (storagePath) editCutoutPathsRef.current.push(storagePath);
+      setEditForm((prev) => (prev ? { ...prev, [fieldName]: publicUrl } : prev));
+      triggerSilentSync({ topic: 'all_users' });
+      notify(
+        `تم رفع ${isNight ? 'طبقة عزل الليل' : 'طبقة العزل الجاهزة'} (${formatFileSize(byteSize)}) — اضغط "حفظ التعديلات" لتثبيتها ✨`,
+        'success',
+      );
+      return;
+    }
+
+    if (cutoutStudio.mode === 'card' && cutoutStudio.wallpaper) {
+      const wp = cutoutStudio.wallpaper;
+      const { error } = await supabase
+        .from('wallpapers')
+        .update({ [fieldName]: publicUrl })
+        .eq('id', wp.id);
+
+      if (error) {
+        if (storagePath) await removeCutoutPathsQuietly([storagePath]);
+        throw error;
+      }
+
+      const oldPath = extractStoragePath(wp[fieldName]?.trim());
+      if (oldPath && oldPath !== storagePath) {
+        removeCutoutPathsQuietly([oldPath]);
+      }
+
+      triggerSilentSync({ topic: 'all_users' });
+      notify(
+        `تم حفظ ورفع ${isNight ? 'عزل الليل' : 'طبقة العزل'} لـ "${wp.title_ar}" (${formatFileSize(byteSize)}) ومزامنة التطبيقات ✨`,
+        'success',
+      );
+      await onRefresh();
+    }
   }
 
   function closeEditModal({ cleanupOrphans = true } = {}) {
@@ -350,6 +411,7 @@ export function WallpapersTab({
         category_slug: editForm.category_slug || null,
         target_audience: editForm.target_audience || 'all',
         sort_order: Number(editForm.sort_order) || 0,
+        allow_user_cutout_edit: supportsDepth ? Boolean(editForm.allow_user_cutout_edit) : false,
         foreground_url: cleanFgUrl,
         night_foreground_url: cleanNightFgUrl,
       };
@@ -487,6 +549,7 @@ export function WallpapersTab({
         supports_auto_day_night: hasNightVariant(form.wallpaper_type)
           ? Boolean(form.supports_auto_day_night)
           : false,
+        allow_user_cutout_edit: supportsDepth ? Boolean(form.allow_user_cutout_edit) : false,
         is_builtin: false,
         sort_order: Number(form.sort_order) || 0,
       });
@@ -529,8 +592,8 @@ export function WallpapersTab({
         [field]: nextValue,
       };
       const payload =
-        field === 'supports_auto_day_night'
-          ? { supports_auto_day_night: nextValue }
+        field === 'supports_auto_day_night' || field === 'allow_user_cutout_edit'
+          ? { [field]: nextValue }
           : {
               [field]: nextValue,
               badge_type: deriveBadgeType(nextState),
@@ -951,7 +1014,7 @@ export function WallpapersTab({
                   flexWrap: 'wrap',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: 6,
+                  gap: 8,
                   marginBottom: 12,
                 }}
               >
@@ -959,10 +1022,105 @@ export function WallpapersTab({
                   <Scissors size={15} color="var(--emerald)" />
                   طبقات العزل الجاهزة (PNG شفاف — اختياري)
                 </strong>
-                <span className="field-hint">
-                  تُرفع كملف PNG أصلي بدون ضغط لتسريع العزل ودقته في التطبيق
-                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-emerald btn-sm"
+                    disabled={uploading || !dayFile}
+                    title={!dayFile ? 'اختر الصورة الأصلية أولاً لفتح استوديو العزل' : 'إنشاء وتنقيح طبقة العزل داخل المتصفح'}
+                    onClick={() =>
+                      setCutoutStudio({
+                        mode: 'add',
+                        variant: 'day',
+                        sourceFile: dayFile,
+                        existingForegroundUrl: form.foreground_url,
+                        title: form.title_ar.trim() || dayFile?.name || 'خلفية جديدة',
+                      })
+                    }
+                  >
+                    <Sparkles size={13} />
+                    {form.wallpaper_type === 'depth_dual_day_night'
+                      ? 'استوديو العزل (النهار)'
+                      : 'استوديو العزل'}
+                  </button>
+                  {form.wallpaper_type === 'depth_dual_day_night' && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={uploading || !nightFile}
+                      title={!nightFile ? 'اختر صورة الليل أولاً لفتح استوديو عزل الليل' : 'إنشاء وتنقيح طبقة عزل الليل داخل المتصفح'}
+                      onClick={() =>
+                        setCutoutStudio({
+                          mode: 'add',
+                          variant: 'night',
+                          sourceFile: nightFile,
+                          existingForegroundUrl: form.night_foreground_url,
+                          title: form.title_ar.trim() || nightFile?.name || 'خلفية جديدة',
+                        })
+                      }
+                    >
+                      <Moon size={13} color="var(--sky)" />
+                      استوديو عزل الليل
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {((dayFile && !form.foreground_url.trim()) ||
+                (form.wallpaper_type === 'depth_dual_day_night' &&
+                  nightFile &&
+                  !form.night_foreground_url.trim())) && (
+                <div className="cutout-cta-banner">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)' }}>
+                    <Sparkles size={14} color="var(--emerald)" />
+                    تم اختيار صورة الخلفية — يمكنك توليد طبقة العزل PNG الشفافة مباشرة داخل المتصفح!
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {dayFile && !form.foreground_url.trim() && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={uploading}
+                        onClick={() =>
+                          setCutoutStudio({
+                            mode: 'add',
+                            variant: 'day',
+                            sourceFile: dayFile,
+                            existingForegroundUrl: form.foreground_url,
+                            title: form.title_ar.trim() || dayFile?.name || 'خلفية جديدة',
+                          })
+                        }
+                      >
+                        <Sparkles size={13} />
+                        {form.wallpaper_type === 'depth_dual_day_night'
+                          ? 'فتح استوديو النهار'
+                          : 'فتح استوديو العزل'}
+                      </button>
+                    )}
+                    {form.wallpaper_type === 'depth_dual_day_night' &&
+                      nightFile &&
+                      !form.night_foreground_url.trim() && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={uploading}
+                          onClick={() =>
+                            setCutoutStudio({
+                              mode: 'add',
+                              variant: 'night',
+                              sourceFile: nightFile,
+                              existingForegroundUrl: form.night_foreground_url,
+                              title: form.title_ar.trim() || nightFile?.name || 'خلفية جديدة',
+                            })
+                          }
+                        >
+                          <Moon size={13} color="var(--sky)" />
+                          فتح استوديو الليل
+                        </button>
+                      )}
+                  </div>
+                </div>
+              )}
 
               <div
                 className={`form-grid ${form.wallpaper_type === 'depth_dual_day_night' ? 'cols-2' : ''}`}
@@ -1080,6 +1238,26 @@ export function WallpapersTab({
                 ariaLabel="ظاهرة"
               />
             </div>
+
+            {hasDepthSupport(form.wallpaper_type) && (
+              <div className="switch-row" style={{ gridColumn: '1 / -1' }}>
+                <div className="switch-meta">
+                  <span className="switch-title">
+                    <Paintbrush size={14} color="var(--emerald)" />
+                    السماح للمستخدم بتعديل العزل (🖌️)
+                  </span>
+                  <span className="switch-desc">
+                    يتيح للمستخدمين داخل التطبيق تعديل طبقة العزل يدوياً بالفرشاة لهذه الخلفية
+                  </span>
+                </div>
+                <ToggleSwitch
+                  checked={Boolean(form.allow_user_cutout_edit)}
+                  onChange={(v) => setForm((p) => ({ ...p, allow_user_cutout_edit: v }))}
+                  tone="emerald"
+                  ariaLabel="السماح للمستخدم بتعديل العزل"
+                />
+              </div>
+            )}
 
             {hasNightVariant(form.wallpaper_type) && (
               <div className="switch-row" style={{ gridColumn: '1 / -1' }}>
@@ -1312,6 +1490,14 @@ export function WallpapersTab({
                           عزل جاهز ✓
                         </span>
                       )}
+                      {isDepth && Boolean(wp.allow_user_cutout_edit) && (
+                        <span
+                          className="badge badge-sky"
+                          title="يُسمح للمستخدم بتعديل العزل داخل التطبيق"
+                        >
+                          تعديل 🖌️
+                        </span>
+                      )}
                       {wp.is_pro && (
                         <span
                           className="wallpaper-media-pill"
@@ -1436,6 +1622,86 @@ export function WallpapersTab({
                       {wp.is_active ? 'ظاهرة' : 'مخفية'}
                     </button>
                   </div>
+
+                  {isDepth && (
+                    <div
+                      className="switch-row"
+                      style={{ padding: '7px 10px', marginTop: 2 }}
+                    >
+                      <span
+                        className="switch-title"
+                        style={{ fontSize: '0.76rem', gap: 5 }}
+                      >
+                        <Paintbrush size={12} color="var(--emerald)" />
+                        السماح بتعديل العزل 🖌️
+                      </span>
+                      <ToggleSwitch
+                        checked={Boolean(wp.allow_user_cutout_edit)}
+                        disabled={isBusy}
+                        tone="emerald"
+                        onChange={() => handleToggleFlag(wp, 'allow_user_cutout_edit')}
+                        ariaLabel={`السماح للمستخدم بتعديل العزل لـ ${wp.title_ar}`}
+                      />
+                    </div>
+                  )}
+
+                  {isDepth && isHttpUrl(wp.image_url) && (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns:
+                          wp.wallpaper_type === 'depth_dual_day_night' &&
+                          isHttpUrl(wp.night_image_url)
+                            ? '1fr 1fr'
+                            : '1fr',
+                        gap: 6,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="btn btn-emerald btn-sm"
+                        disabled={isBusy}
+                        onClick={() =>
+                          setCutoutStudio({
+                            mode: 'card',
+                            variant: 'day',
+                            wallpaper: wp,
+                            sourceUrl: wp.image_url,
+                            existingForegroundUrl: wp.foreground_url || '',
+                            title: wp.title_ar,
+                          })
+                        }
+                      >
+                        <Sparkles size={13} />
+                        {wp.wallpaper_type === 'depth_dual_day_night' &&
+                        isHttpUrl(wp.night_image_url)
+                          ? 'استوديو النهار'
+                          : 'استوديو العزل'}
+                      </button>
+
+                      {wp.wallpaper_type === 'depth_dual_day_night' &&
+                        isHttpUrl(wp.night_image_url) && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={isBusy}
+                            onClick={() =>
+                              setCutoutStudio({
+                                mode: 'card',
+                                variant: 'night',
+                                wallpaper: wp,
+                                sourceUrl: wp.night_image_url,
+                                existingForegroundUrl: wp.night_foreground_url || '',
+                                title: wp.title_ar,
+                              })
+                            }
+                          >
+                            <Moon size={13} color="var(--sky)" />
+                            استوديو الليل
+                          </button>
+                        )}
+                    </div>
+                  )}
 
                   {isDual && (
                     <div
@@ -1676,9 +1942,51 @@ export function WallpapersTab({
                       <Scissors size={15} color="var(--emerald)" />
                       طبقات العزل الجاهزة (PNG شفاف — اختياري)
                     </strong>
-                    {editForm.foreground_url?.trim() && (
-                      <span className="badge badge-emerald">عزل جاهز ✓</span>
-                    )}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                      {editForm.foreground_url?.trim() && (
+                        <span className="badge badge-emerald">عزل جاهز ✓</span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-emerald btn-sm"
+                        disabled={editSaving || editFgUploading || editNightFgUploading}
+                        onClick={() =>
+                          setCutoutStudio({
+                            mode: 'edit',
+                            variant: 'day',
+                            sourceUrl: isHttpUrl(editTarget.image_url) ? editTarget.image_url : '',
+                            existingForegroundUrl: editForm.foreground_url || '',
+                            title: editForm.title_ar.trim() || editTarget.title_ar,
+                          })
+                        }
+                      >
+                        <Sparkles size={13} />
+                        {editForm.wallpaper_type === 'depth_dual_day_night'
+                          ? 'استوديو النهار'
+                          : 'استوديو العزل'}
+                      </button>
+                      {editForm.wallpaper_type === 'depth_dual_day_night' && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={editSaving || editFgUploading || editNightFgUploading}
+                          onClick={() =>
+                            setCutoutStudio({
+                              mode: 'edit',
+                              variant: 'night',
+                              sourceUrl: isHttpUrl(editTarget.night_image_url)
+                                ? editTarget.night_image_url
+                                : '',
+                              existingForegroundUrl: editForm.night_foreground_url || '',
+                              title: editForm.title_ar.trim() || editTarget.title_ar,
+                            })
+                          }
+                        >
+                          <Moon size={13} color="var(--sky)" />
+                          استوديو الليل
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1735,6 +2043,26 @@ export function WallpapersTab({
                 </div>
               )}
 
+              {hasDepthSupport(editForm.wallpaper_type) && (
+                <div className="switch-row" style={{ marginBottom: 14 }}>
+                  <div className="switch-meta">
+                    <span className="switch-title">
+                      <Paintbrush size={14} color="var(--emerald)" />
+                      السماح للمستخدم بتعديل العزل (🖌️)
+                    </span>
+                    <span className="switch-desc">
+                      يتيح للمستخدمين داخل التطبيق تعديل طبقة العزل يدوياً بالفرشاة لهذه الخلفية
+                    </span>
+                  </div>
+                  <ToggleSwitch
+                    checked={Boolean(editForm.allow_user_cutout_edit)}
+                    onChange={(v) => setEditForm((p) => ({ ...p, allow_user_cutout_edit: v }))}
+                    tone="emerald"
+                    ariaLabel="السماح للمستخدم بتعديل العزل"
+                  />
+                </div>
+              )}
+
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button
                   type="button"
@@ -1764,6 +2092,19 @@ export function WallpapersTab({
           </div>
         </div>
       )}
+
+      {/* Interactive In-Browser Depth Cutout Studio Modal */}
+      <DepthCutoutStudioModal
+        open={Boolean(cutoutStudio)}
+        sourceFile={cutoutStudio?.sourceFile || null}
+        sourceUrl={cutoutStudio?.sourceUrl || ''}
+        existingForegroundUrl={cutoutStudio?.existingForegroundUrl || ''}
+        title={cutoutStudio?.title || ''}
+        variant={cutoutStudio?.variant || 'day'}
+        onClose={() => setCutoutStudio(null)}
+        onSaved={handleCutoutStudioSaved}
+        notify={notify}
+      />
 
       {/* Manage Categories Modal */}
       {showCategoriesModal && (

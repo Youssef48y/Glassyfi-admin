@@ -2320,3 +2320,310 @@ img {
   background: var(--bg-card);
   border-top: 1px solid var(--glass-border);
 }
+
+/* ==================== In-Browser Depth Cutout Studio Modal ==================== */
+.cutout-studio-backdrop {
+  z-index: 95;
+  padding: 12px;
+}
+
+.cutout-studio-modal {
+  max-width: 1040px;
+  max-height: 94dvh;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cutout-studio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--glass-border);
+  background: var(--bg-card-elevated);
+  flex-shrink: 0;
+}
+
+.cutout-studio-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 370px);
+  gap: 16px;
+  padding: 16px 18px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.cutout-studio-stage-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cutout-studio-stage-shell {
+  --studio-stage-max-h: min(64dvh, 580px);
+  width: 100%;
+  min-height: 340px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: #17191d;
+  border: 1px solid var(--glass-border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.cutout-studio-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.cutout-studio-frame {
+  position: relative;
+  width: min(100%, calc(var(--studio-stage-max-h) * var(--img-ratio, 0.4615)));
+  aspect-ratio: var(--img-ratio, 0.4615);
+  flex-shrink: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.16);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+  container-type: inline-size;
+  background-color: #202329;
+  background-image:
+    linear-gradient(45deg, #303540 25%, transparent 25%),
+    linear-gradient(-45deg, #303540 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #303540 75%),
+    linear-gradient(-45deg, transparent 75%, #303540 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.cutout-layer-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.cutout-depth-clock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+  padding: 0 6%;
+  user-select: none;
+}
+
+.cutout-depth-clock-date {
+  font-size: clamp(10px, 5.2cqw, 20px);
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+  margin-bottom: 1cqw;
+  letter-spacing: 0.01em;
+}
+
+.cutout-depth-clock-time {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+  font-size: clamp(46px, 31cqw, 140px);
+  font-weight: 800;
+  line-height: 0.9;
+  letter-spacing: -0.04em;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow:
+    0 6px 28px rgba(0, 0, 0, 0.42),
+    0 1px 0 rgba(255, 255, 255, 0.35);
+  font-variant-numeric: tabular-nums;
+}
+
+.cutout-ai-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(18, 20, 24, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px;
+  z-index: 6;
+}
+
+.cutout-progress-track {
+  width: min(82%, 240px);
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.cutout-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--emerald-strong), var(--sky));
+  transition: width 0.2s ease;
+}
+
+.cutout-brush-ring {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7);
+}
+
+.cutout-brush-ring.erase {
+  border: 2px solid var(--rose);
+  background: rgba(251, 113, 133, 0.16);
+}
+
+.cutout-brush-ring.restore {
+  border: 2px solid var(--emerald);
+  background: rgba(52, 211, 153, 0.18);
+}
+
+.cutout-studio-hint {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--glass-bg-soft);
+  border: 1px solid var(--glass-border);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.cutout-studio-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+}
+
+.cutout-panel-card {
+  padding: 12px 13px;
+}
+
+.cutout-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 9px;
+}
+
+.cutout-divider {
+  height: 1px;
+  background: var(--glass-border);
+  margin: 10px 0;
+}
+
+.cutout-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cutout-slider-row input[type='range'] {
+  width: 100%;
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+.cutout-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.cutout-btn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.cutout-studio-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--glass-border);
+  background: var(--bg-card-elevated);
+  flex-shrink: 0;
+}
+
+.cutout-cta-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: var(--emerald-soft);
+  border: 1px solid var(--emerald-border);
+  margin-bottom: 12px;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 860px) {
+  .cutout-studio-backdrop {
+    padding: 0;
+  }
+  .cutout-studio-modal {
+    max-width: 100vw;
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .cutout-studio-body {
+    grid-template-columns: 1fr;
+    padding: 12px;
+    gap: 12px;
+  }
+  .cutout-studio-stage-shell {
+    --studio-stage-max-h: min(48dvh, 420px);
+    min-height: 260px;
+    padding: 8px;
+  }
+  .cutout-studio-head,
+  .cutout-studio-foot {
+    padding: 10px 12px;
+  }
+}
+

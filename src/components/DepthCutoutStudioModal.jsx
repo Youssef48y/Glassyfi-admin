@@ -27,11 +27,15 @@ import {
 import { computeSkylineForegroundAlpha } from '../lib/skylineSegmentation';
 
 const MAX_WORK_DIM = 1440;
+const MAX_AI_INPUT_DIM = 768; // Downscale AI input before WASM inference (~80% less mobile RAM)
 const MAX_SKYLINE_DIM = 640;
 const MAX_EXPORT_PIXELS = 16_000_000; // Safe canvas limit across desktop & mobile browsers
 const MAX_UNDO_STEPS = 20;
+const AI_TIMEOUT_MS = 45_000;
 
 let ortSingleThreadLocked = false;
+// Track failed init attempts per model to bypass @imgly's memoized rejected-promise cache on retry
+const aiFailedAttemptByModel = {};
 
 function lockOrtSingleThreaded(ort) {
   if (!ort?.env?.wasm) return;
@@ -124,39 +128,116 @@ function canvasToBlobAsync(canvas, mimeType = 'image/png', quality) {
 function formatAiProgress(key, current, total) {
   const k = String(key || '').toLowerCase();
   const hasRatio = Number.isFinite(current) && Number.isFinite(total) && total > 0;
-  const pct = hasRatio ? Math.min(100, Math.max(0, Math.round((current / total) * 100))) : null;
+  const ratio = hasRatio ? Math.min(1, Math.max(0, current / total)) : null;
 
   if (k.includes('fetch') && k.includes('wasm')) {
     return {
       label: 'جاري تحميل محرك WASM (أحادي المسار)...',
-      percent: pct ?? 15,
+      percent: ratio !== null ? Math.round(5 + ratio * 15) : 12,
     };
   }
   if (k.includes('fetch') && k.includes('model')) {
+    const dlPct = ratio !== null ? Math.round(ratio * 100) : null;
     return {
-      label: 'جاري تحميل نموذج الذكاء الاصطناعي (يُخزّن مؤقتاً بالمتصفح)...',
-      percent: pct ?? 35,
+      label:
+        dlPct !== null
+          ? `جاري تحميل نموذج الذكاء الاصطناعي (${dlPct}%) — يُحفظ مؤقتاً...`
+          : 'جاري تحميل نموذج الذكاء الاصطناعي (يُحفظ مؤقتاً)...',
+      percent: ratio !== null ? Math.round(20 + ratio * 38) : 35,
     };
   }
   if (k.includes('fetch')) {
     return {
       label: 'جاري تجهيز ملفات الذكاء الاصطناعي...',
-      percent: pct ?? 20,
+      percent: ratio !== null ? Math.round(10 + ratio * 25) : 20,
     };
   }
   if (k.includes('decode')) {
-    return { label: 'جاري قراءة أبعاد الصورة...', percent: 62 };
+    return {
+      label: 'جاري قراءة الصورة المصغّرة وبدء التحليل (قد يستغرق بضع ثوانٍ على الهاتف)...',
+      percent: 62,
+    };
   }
   if (k.includes('inference')) {
-    return { label: 'جاري تحليل الصورة وعزل المقدمة بالذكاء الاصطناعي...', percent: 78 };
+    return {
+      label: 'جاري تحليل الصورة وعزل المقدمة بالذكاء الاصطناعي...',
+      percent: 78,
+    };
   }
   if (k.includes('mask')) {
-    return { label: 'جاري بناء قناع الشفافية الدقيق...', percent: 90 };
+    return { label: 'جاري بناء قناع الشفافية وتنعيم الحواف...', percent: 90 };
   }
   if (k.includes('encode')) {
-    return { label: 'جاري تجهيز طبقة العزل PNG...', percent: pct === 100 ? 99 : 95 };
+    return { label: 'جاري تجهيز طبقة العزل PNG...', percent: ratio === 1 ? 98 : 94 };
   }
-  return { label: 'جاري المعالجة...', percent: pct ?? 50 };
+  return { label: 'جاري المعالجة...', percent: ratio !== null ? Math.round(ratio * 100) : 50 };
+}
+
+function formatAiErrorAr(err) {
+  if (err?.code === 'AI_TIMEOUT') {
+    return 'انتهت مهلة العزل التلقائي (45 ثانية). قد يكون الاتصال بطيئاً أو ذاكرة الهاتف محدودة — جرّب "عزل جبال وأفق (Skyline)" الفوري أو أعد المحاولة.';
+  }
+  const raw = String(err?.message || err || '').trim();
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('out of memory') ||
+    lower.includes('oom') ||
+    lower.includes('allocation') ||
+    err?.name === 'RangeError'
+  ) {
+    return `نفدت ذاكرة المتصفح أثناء التحليل — استخدم النموذج السريع (INT8) أو "عزل جبال وأفق (Skyline)" الفوري.${raw ? ` (${raw})` : ''}`;
+  }
+  if (lower.includes('simd')) {
+    return `هذا المتصفح لا يدعم WebAssembly SIMD — استخدم "عزل جبال وأفق (Skyline)" الفوري أو الفرشاة.${raw ? ` (${raw})` : ''}`;
+  }
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('resource metadata') ||
+    lower.includes('load failed')
+  ) {
+    return `تعذر تحميل ملفات الذكاء الاصطناعي من الشبكة — تحقق من الاتصال أو استخدم "عزل جبال وأفق (Skyline)" الفوري.${raw ? ` (${raw})` : ''}`;
+  }
+  return raw || 'حدث خطأ غير متوقع أثناء تشغيل العزل التلقائي بالمتصفح.';
+}
+
+async function buildDownscaledJpegBlob(sourceImgOrCanvas, maxDim = MAX_AI_INPUT_DIM, quality = 0.9) {
+  const srcW = sourceImgOrCanvas.naturalWidth || sourceImgOrCanvas.width;
+  const srcH = sourceImgOrCanvas.naturalHeight || sourceImgOrCanvas.height;
+  if (!srcW || !srcH) {
+    throw new Error('أبعاد الصورة المصدر غير صالحة');
+  }
+  const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+  const width = Math.max(1, Math.round(srcW * scale));
+  const height = Math.max(1, Math.round(srcH * scale));
+
+  const tmp = document.createElement('canvas');
+  tmp.width = width;
+  tmp.height = height;
+  try {
+    const ctx = tmp.getContext('2d');
+    if (!ctx) throw new Error('تعذر إنشاء Canvas مؤقت لتصغير الصورة');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sourceImgOrCanvas, 0, 0, width, height);
+    const blob = await canvasToBlobAsync(tmp, 'image/jpeg', quality);
+    if (!blob) throw new Error('تعذر تحويل الصورة المصغّرة إلى JPEG Blob');
+    return { blob, width, height };
+  } finally {
+    // Release offscreen canvas backing store immediately on memory-constrained mobile browsers
+    tmp.width = 0;
+    tmp.height = 0;
+  }
+}
+
+function nextPaintFrame() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    } else {
+      setTimeout(resolve, 16);
+    }
+  });
 }
 
 function extractAlphaBuffer(maskCanvas) {
@@ -217,10 +298,12 @@ export function DepthCutoutStudioModal({
   const [hadInitialCutout, setHadInitialCutout] = useState(false);
   const [coveragePct, setCoveragePct] = useState(100);
 
-  // AI Segmentation state
-  const [aiModel, setAiModel] = useState('isnet_fp16'); // 'isnet_quint8' | 'isnet_fp16'
+  // AI Segmentation state — default to light quantized INT8 model for mobile reliability
+  const [aiModel, setAiModel] = useState('isnet_quint8'); // 'isnet_quint8' | 'isnet_fp16'
   const [aiRunning, setAiRunning] = useState(false);
   const [aiProgress, setAiProgress] = useState({ label: '', percent: 0 });
+  const [aiElapsedSec, setAiElapsedSec] = useState(0);
+  const [aiError, setAiError] = useState('');
 
   // Skyline (CIE-LAB horizon flood) state
   const [skylineSensitivity, setSkylineSensitivity] = useState(30);
@@ -266,29 +349,91 @@ export function DepthCutoutStudioModal({
   const redoStackRef = useRef([]);
   const skylineUndoPushedRef = useRef(false);
 
-  // Pointer painting refs
+  // Pointer painting & AI cancellation refs
   const drawingRef = useRef({ active: false, pointerId: null, lastX: 0, lastY: 0 });
+  const aiRunIdRef = useRef(0);
+  const aiActiveTaskRef = useRef(null); // { runId, model, abortController, cancelReject, timeoutId, elapsedId }
   const mountedRef = useRef(true);
+
+  const cancelAiSegmentation = useCallback(
+    ({ silent = false } = {}) => {
+      const active = aiActiveTaskRef.current;
+      aiRunIdRef.current += 1;
+      aiActiveTaskRef.current = null;
+
+      if (active) {
+        clearTimeout(active.timeoutId);
+        clearInterval(active.elapsedId);
+        aiFailedAttemptByModel[active.model] = (aiFailedAttemptByModel[active.model] || 0) + 1;
+        try {
+          active.abortController.abort();
+        } catch {
+          // Ignore abort errors
+        }
+        const cancelErr = new Error('AI_CANCELLED');
+        cancelErr.code = 'AI_CANCELLED';
+        active.cancelReject?.(cancelErr);
+      }
+
+      if (mountedRef.current) {
+        setAiRunning(false);
+        setAiProgress({ label: '', percent: 0 });
+        setAiElapsedSec(0);
+        if (!silent) {
+          setAiError('');
+          setStudioHint(
+            'تم إلغاء العزل التلقائي — يمكنك استخدام "عزل جبال وأفق (Skyline)" الفوري أو الفرشاة.',
+          );
+          notify?.('تم إلغاء العزل بالذكاء الاصطناعي', 'info');
+        }
+      }
+    },
+    [notify],
+  );
+
+  const handleRequestClose = useCallback(() => {
+    if (saving || loadingImage) return;
+    if (aiActiveTaskRef.current) {
+      cancelAiSegmentation({ silent: true });
+    }
+    onClose?.();
+  }, [saving, loadingImage, cancelAiSegmentation, onClose]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      const active = aiActiveTaskRef.current;
+      if (active) {
+        clearTimeout(active.timeoutId);
+        clearInterval(active.elapsedId);
+        try {
+          active.abortController.abort();
+        } catch {
+          // Ignore
+        }
+        aiActiveTaskRef.current = null;
+      }
     };
   }, []);
 
-  // Reset local override when modal closes or target changes
+  // Reset local override and cancel any pending AI task when modal closes or target changes
   useEffect(() => {
     if (!open) {
+      if (aiActiveTaskRef.current) {
+        cancelAiSegmentation({ silent: true });
+      }
       setLocalOverrideFile(null);
       setLoadError('');
+      setAiError('');
       setStudioHint('');
       setSkylineApplied(false);
       skylineUndoPushedRef.current = false;
     }
-  }, [open, sourceFile, sourceUrl, variant]);
+  }, [open, sourceFile, sourceUrl, variant, cancelAiSegmentation]);
 
   const busy = aiRunning || saving || loadingImage;
+  const skylineDisabled = saving || loadingImage || workDims.width === 0;
 
   const sampleDateText = useMemo(() => {
     try {
@@ -388,6 +533,7 @@ export function DepthCutoutStudioModal({
 
       setLoadingImage(true);
       setLoadError('');
+      setAiError('');
       setStudioHint('');
       setSkylineApplied(false);
       skylineUndoPushedRef.current = false;
@@ -594,8 +740,12 @@ export function DepthCutoutStudioModal({
     if (!open) return undefined;
     function onKeyDown(e) {
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      if (e.key === 'Escape' && !busy) {
-        onClose?.();
+      if (e.key === 'Escape') {
+        if (aiRunning) {
+          cancelAiSegmentation();
+        } else if (!saving && !loadingImage) {
+          onClose?.();
+        }
         return;
       }
       if (busy) return;
@@ -618,11 +768,16 @@ export function DepthCutoutStudioModal({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, busy, onClose, handleUndo, handleRedo]);
+  }, [open, busy, aiRunning, saving, loadingImage, cancelAiSegmentation, onClose, handleUndo, handleRedo]);
 
-  // Run fast CIE-LAB Skyline / Horizon segmentation
+  // Run fast CIE-LAB Skyline / Horizon segmentation (< 250ms pure local Canvas, never waits for AI)
   const applySkylineCutout = useCallback(
     (sens, ignoreClouds, { isLiveAdjust = false } = {}) => {
+      if (aiActiveTaskRef.current) {
+        cancelAiSegmentation({ silent: true });
+      }
+      setAiError('');
+
       const src = skylineSourceRef.current;
       const maskCanvas = maskCanvasRef.current;
       if (!src || !maskCanvas) return;
@@ -656,6 +811,8 @@ export function DepthCutoutStudioModal({
       mCtx.imageSmoothingQuality = 'high';
       mCtx.globalCompositeOperation = 'source-over';
       mCtx.drawImage(tmp, 0, 0, maskCanvas.width, maskCanvas.height);
+      tmp.width = 0;
+      tmp.height = 0;
 
       const pct = foregroundRatio * 100;
       setCoveragePct(pct);
@@ -672,62 +829,169 @@ export function DepthCutoutStudioModal({
         );
       }
     },
-    [pushUndoSnapshot, redrawForeground],
+    [cancelAiSegmentation, pushUndoSnapshot, redrawForeground],
   );
 
   // Run single-threaded browser WASM AI segmentation via @imgly/background-removal
+  // using a local <=768px JPEG Blob, 45s timeout, and user-cancellable AbortController.
   async function handleRunAiSegmentation() {
-    const scaledOrig = scaledOrigCanvasRef.current;
+    const sourceEl = origImgRef.current || scaledOrigCanvasRef.current;
     const maskCanvas = maskCanvasRef.current;
-    if (!scaledOrig || !maskCanvas || busy) return;
+    if (!sourceEl || !maskCanvas || busy) return;
+
+    const selectedModel = aiModel;
+    const runId = ++aiRunIdRef.current;
+    const abortController = new AbortController();
+    const startedAt = Date.now();
+    let cancelReject = null;
+
+    const cancelPromise = new Promise((_resolve, reject) => {
+      cancelReject = reject;
+    });
+    // Prevent spurious unhandledrejection if cancelled during a synchronous/rAF gap before Promise.race
+    cancelPromise.catch(() => {});
+
+    const timeoutPromise = new Promise((_resolve, reject) => {
+      const timeoutId = setTimeout(() => {
+        try {
+          abortController.abort();
+        } catch {
+          // Ignore abort error
+        }
+        const err = new Error('AI_TIMEOUT');
+        err.code = 'AI_TIMEOUT';
+        reject(err);
+      }, AI_TIMEOUT_MS);
+
+      const elapsedId = setInterval(() => {
+        if (!mountedRef.current || aiRunIdRef.current !== runId) {
+          clearInterval(elapsedId);
+          return;
+        }
+        setAiElapsedSec(Math.min(45, Math.floor((Date.now() - startedAt) / 1000)));
+      }, 500);
+
+      aiActiveTaskRef.current = {
+        runId,
+        model: selectedModel,
+        abortController,
+        cancelReject,
+        timeoutId,
+        elapsedId,
+      };
+    });
+    timeoutPromise.catch(() => {});
+
+    const isStale = () => !mountedRef.current || aiRunIdRef.current !== runId;
 
     setAiRunning(true);
-    setAiProgress({ label: 'جاري تهيئة محرك WASM أحادي المسار...', percent: 6 });
+    setAiElapsedSec(0);
+    setAiError('');
+    setAiProgress({
+      label: `جاري تصغير الصورة محلياً (≤${MAX_AI_INPUT_DIM}px JPEG) لتسريع الهاتف...`,
+      percent: 4,
+    });
     setStudioHint('');
 
     try {
-      const inputBlob = await canvasToBlobAsync(scaledOrig, 'image/png');
-      if (!inputBlob) throw new Error('تعذر تجهيز الصورة للمعالجة');
+      // Allow browser to paint the progress overlay & Cancel button before heavy work
+      await nextPaintFrame();
+      if (isStale()) return;
+
+      // CRITICAL for mobile RAM & CORS: always feed a local downscaled <=768px JPEG Blob, never a raw URL
+      const { blob: inputJpegBlob, width: inW, height: inH } = await buildDownscaledJpegBlob(
+        sourceEl,
+        MAX_AI_INPUT_DIM,
+        0.9,
+      );
+      if (isStale()) return;
+
+      setAiProgress({
+        label: `جاري تهيئة محرك WASM أحادي المسار (${inW}×${inH} • ${formatFileSize(inputJpegBlob.size)})...`,
+        percent: 8,
+      });
 
       // Ensure onnxruntime-web runs strictly single-threaded without COOP/COEP SharedArrayBuffer
-      const ortMod = await import('onnxruntime-web');
+      const ortMod = await Promise.race([
+        import('onnxruntime-web'),
+        timeoutPromise,
+        cancelPromise,
+      ]);
+      if (isStale()) return;
       lockOrtSingleThreaded(ortMod.default || ortMod);
 
-      const { removeBackground } = await import('@imgly/background-removal');
+      const { removeBackground } = await Promise.race([
+        import('@imgly/background-removal'),
+        timeoutPromise,
+        cancelPromise,
+      ]);
+      if (isStale()) return;
 
-      const resultBlob = await removeBackground(inputBlob, {
+      const failedAttempt = aiFailedAttemptByModel[selectedModel] || 0;
+      const fetchArgs = {
+        mode: 'cors',
+        credentials: 'omit',
+        signal: abortController.signal,
+        ...(failedAttempt > 0 ? { _retryAttempt: failedAttempt } : {}),
+      };
+
+      const inferencePromise = removeBackground(inputJpegBlob, {
+        model: selectedModel,
         device: 'cpu',
         proxyToWorker: false,
-        model: aiModel,
-        fetchArgs: { mode: 'cors', credentials: 'omit' },
+        fetchArgs,
         output: { format: 'image/png', quality: 1 },
         progress: (key, current, total) => {
-          if (!mountedRef.current) return;
+          if (isStale()) return;
           setAiProgress(formatAiProgress(key, current, total));
         },
       });
+      // Prevent unhandled rejection if user cancels or timeout wins the race
+      inferencePromise.catch(() => {});
 
-      if (!mountedRef.current) return;
+      const resultBlob = await Promise.race([inferencePromise, timeoutPromise, cancelPromise]);
+      if (isStale()) return;
+
+      setAiProgress({
+        label: 'جاري تكبير قناع الشفافية بنعومة على الدقة الأصلية...',
+        percent: 96,
+      });
 
       const cutoutImg = await decodeBlobAsImage(resultBlob);
-      if (!mountedRef.current) return;
+      if (isStale()) return;
 
-      pushUndoSnapshot();
-      skylineUndoPushedRef.current = false;
-      setSkylineApplied(false);
+      const smallW = cutoutImg.naturalWidth || cutoutImg.width || inW;
+      const smallH = cutoutImg.naturalHeight || cutoutImg.height || inH;
 
-      const mCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
-      mCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
-      mCtx.imageSmoothingEnabled = true;
-      mCtx.imageSmoothingQuality = 'high';
-      mCtx.globalCompositeOperation = 'source-over';
-      mCtx.drawImage(cutoutImg, 0, 0, maskCanvas.width, maskCanvas.height);
+      // Extract ONLY the alpha channel at the returned <=768px mask size with pure white RGB,
+      // then smoothly upscale that alpha channel back onto the full working maskCanvas.
+      const smallMaskCanvas = document.createElement('canvas');
+      smallMaskCanvas.width = smallW;
+      smallMaskCanvas.height = smallH;
+      try {
+        const smCtx = smallMaskCanvas.getContext('2d', { willReadFrequently: true });
+        smCtx.clearRect(0, 0, smallW, smallH);
+        smCtx.drawImage(cutoutImg, 0, 0, smallW, smallH);
+        const rawAlpha = extractAlphaBuffer(smallMaskCanvas);
+        writeAlphaBuffer(smallMaskCanvas, rawAlpha);
 
-      // Normalize RGB to pure white keeping exact AI alpha matte
-      const aiAlpha = extractAlphaBuffer(maskCanvas);
-      writeAlphaBuffer(maskCanvas, aiAlpha);
+        pushUndoSnapshot();
+        skylineUndoPushedRef.current = false;
+        setSkylineApplied(false);
 
-      const pct = computeAlphaCoverage(aiAlpha);
+        const mCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+        mCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+        mCtx.imageSmoothingEnabled = true;
+        mCtx.imageSmoothingQuality = 'high';
+        mCtx.globalCompositeOperation = 'source-over';
+        mCtx.drawImage(smallMaskCanvas, 0, 0, maskCanvas.width, maskCanvas.height);
+      } finally {
+        smallMaskCanvas.width = 0;
+        smallMaskCanvas.height = 0;
+      }
+
+      const upscaledAlpha = extractAlphaBuffer(maskCanvas);
+      const pct = computeAlphaCoverage(upscaledAlpha);
       setCoveragePct(pct);
       redrawForeground();
 
@@ -738,20 +1002,27 @@ export function DepthCutoutStudioModal({
         notify?.('العزل التلقائي فارغ تقريباً — جرّب "عزل جبال وأفق (Skyline)"', 'info');
       } else {
         setStudioHint(
-          `اكتمل العزل التلقائي بالذكاء الاصطناعي (المقدمة ${Math.round(pct)}%) — يمكنك التنقيح بالفرشاة الآن.`,
+          `اكتمل العزل التلقائي (${selectedModel === 'isnet_quint8' ? 'INT8 سريع' : 'FP16 دقيق'} • المقدمة ${Math.round(pct)}%) — يمكنك التنقيح بالفرشاة الآن.`,
         );
         notify?.('تم توليد طبقة العزل بالذكاء الاصطناعي بنجاح ✨', 'success');
       }
     } catch (err) {
-      if (mountedRef.current) {
-        const msg = err?.message || 'فشل تشغيل العزل التلقائي بالمتصفح';
-        setStudioHint(`تعذر العزل التلقائي: ${msg}. يمكنك استخدام "عزل جبال وأفق" أو الفرشاة.`);
-        notify?.(`تعذر العزل بالذكاء الاصطناعي: ${msg}`, 'error');
-      }
+      if (err?.code === 'AI_CANCELLED' || isStale()) return;
+      aiFailedAttemptByModel[selectedModel] = (aiFailedAttemptByModel[selectedModel] || 0) + 1;
+      const friendlyMsg = formatAiErrorAr(err);
+      setAiError(friendlyMsg);
+      setStudioHint(friendlyMsg);
+      notify?.(friendlyMsg, 'error');
     } finally {
-      if (mountedRef.current) {
+      if (aiActiveTaskRef.current?.runId === runId) {
+        clearTimeout(aiActiveTaskRef.current.timeoutId);
+        clearInterval(aiActiveTaskRef.current.elapsedId);
+        aiActiveTaskRef.current = null;
+      }
+      if (!isStale()) {
         setAiRunning(false);
         setAiProgress({ label: '', percent: 0 });
+        setAiElapsedSec(0);
       }
     }
   }
@@ -939,7 +1210,12 @@ export function DepthCutoutStudioModal({
         eCtx.globalCompositeOperation = 'destination-in';
         eCtx.drawImage(maskCanvas, 0, 0, ew, eh);
         eCtx.globalCompositeOperation = 'source-over';
-        return canvasToBlobAsync(expCanvas, 'image/png');
+        try {
+          return await canvasToBlobAsync(expCanvas, 'image/png');
+        } finally {
+          expCanvas.width = 0;
+          expCanvas.height = 0;
+        }
       };
 
       let pngBlob = await renderExportBlob(exportScale);
@@ -991,7 +1267,7 @@ export function DepthCutoutStudioModal({
     <div
       className="modal-backdrop cutout-studio-backdrop"
       onClick={() => {
-        if (!busy) onClose?.();
+        if (!busy) handleRequestClose();
       }}
     >
       <div
@@ -1029,8 +1305,8 @@ export function DepthCutoutStudioModal({
           <button
             type="button"
             className="btn btn-ghost btn-icon"
-            disabled={busy}
-            onClick={() => onClose?.()}
+            disabled={saving || loadingImage}
+            onClick={handleRequestClose}
             aria-label="إغلاق استوديو العزل"
           >
             <X size={19} />
@@ -1118,10 +1394,20 @@ export function DepthCutoutStudioModal({
 
                   {/* AI Processing Overlay */}
                   {aiRunning && (
-                    <div className="cutout-ai-veil">
+                    <div
+                      className="cutout-ai-veil"
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
                       <Loader2 size={28} className="spinner" color="var(--emerald)" />
-                      <strong style={{ fontSize: '0.88rem' }}>{aiProgress.percent}%</strong>
-                      <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textAlign: 'center', maxWidth: 260 }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        <strong style={{ fontSize: '0.92rem' }} className="mono">
+                          {aiProgress.percent}%
+                        </strong>
+                        <span className="badge badge-neutral mono" style={{ fontSize: '0.68rem' }}>
+                          {aiElapsedSec}ث / 45ث
+                        </span>
+                      </div>
+                      <span style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', textAlign: 'center', maxWidth: 260, lineHeight: 1.45 }}>
                         {aiProgress.label}
                       </span>
                       <div className="cutout-progress-track">
@@ -1129,6 +1415,29 @@ export function DepthCutoutStudioModal({
                           className="cutout-progress-fill"
                           style={{ width: `${Math.max(4, aiProgress.percent)}%` }}
                         />
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => cancelAiSegmentation()}
+                        >
+                          <X size={13} />
+                          إلغاء
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={skylineDisabled}
+                          onClick={() =>
+                            applySkylineCutout(skylineSensitivity, ignoreWhiteClouds, {
+                              isLiveAdjust: false,
+                            })
+                          }
+                        >
+                          <Mountain size={13} color="var(--sky)" />
+                          جبال وأفق (فوري)
+                        </button>
                       </div>
                     </div>
                   )}
@@ -1167,42 +1476,59 @@ export function DepthCutoutStudioModal({
                 <button
                   type="button"
                   disabled={busy}
-                  className={`segmented-btn${aiModel === 'isnet_fp16' ? ' active' : ''}`}
-                  onClick={() => setAiModel('isnet_fp16')}
+                  className={`segmented-btn${aiModel === 'isnet_quint8' ? ' active' : ''}`}
+                  onClick={() => setAiModel('isnet_quint8')}
                   style={{ fontSize: '0.75rem', padding: '6px 8px' }}
+                  title="موصى به للهواتف — حجم أصغر وأسرع واستهلاك ذاكرة أقل"
                 >
-                  دقة عالية (FP16)
+                  سريع وخفيف (INT8)
                 </button>
                 <button
                   type="button"
                   disabled={busy}
-                  className={`segmented-btn${aiModel === 'isnet_quint8' ? ' active' : ''}`}
-                  onClick={() => setAiModel('isnet_quint8')}
+                  className={`segmented-btn${aiModel === 'isnet_fp16' ? ' active' : ''}`}
+                  onClick={() => setAiModel('isnet_fp16')}
                   style={{ fontSize: '0.75rem', padding: '6px 8px' }}
+                  title="دقة أعلى — مناسب للحاسوب (يحتاج ذاكرة أكبر على الهاتف)"
                 >
-                  سريع وخفيف (INT8)
+                  دقة عالية (FP16)
                 </button>
               </div>
 
-              <button
-                type="button"
-                className="btn btn-primary btn-block"
-                disabled={busy || workDims.width === 0}
-                onClick={handleRunAiSegmentation}
-                style={{ marginBottom: 10 }}
-              >
-                {aiRunning ? (
-                  <>
-                    <Loader2 size={15} className="spinner" />
-                    جاري العزل ({aiProgress.percent}%)...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles size={15} />
-                    عزل تلقائي بالذكاء الاصطناعي (AI)
-                  </>
+              <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  disabled={busy || workDims.width === 0}
+                  onClick={handleRunAiSegmentation}
+                >
+                  {aiRunning ? (
+                    <>
+                      <Loader2 size={15} className="spinner" />
+                      جاري العزل ({aiProgress.percent}%)...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={15} />
+                      عزل تلقائي بالذكاء الاصطناعي (AI)
+                    </>
+                  )}
+                </button>
+
+                {aiRunning && (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    style={{ flexShrink: 0, paddingInline: 12 }}
+                    onClick={() => cancelAiSegmentation()}
+                    title="إلغاء عملية الذكاء الاصطناعي فوراً"
+                  >
+                    <X size={14} />
+                    إلغاء
+                  </button>
                 )}
-              </button>
+              </div>
 
               {aiRunning && (
                 <div style={{ marginBottom: 10 }}>
@@ -1213,8 +1539,15 @@ export function DepthCutoutStudioModal({
                     />
                   </div>
                   <div className="field-hint" style={{ marginTop: 4, textAlign: 'center' }}>
-                    {aiProgress.label}
+                    {aiProgress.label} ({aiElapsedSec}ث / 45ث)
                   </div>
+                </div>
+              )}
+
+              {aiError && !aiRunning && (
+                <div className="cutout-ai-error" role="alert">
+                  <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <span>{aiError}</span>
                 </div>
               )}
 
@@ -1223,7 +1556,7 @@ export function DepthCutoutStudioModal({
               <button
                 type="button"
                 className="btn btn-secondary btn-block"
-                disabled={busy || workDims.width === 0}
+                disabled={skylineDisabled}
                 onClick={() =>
                   applySkylineCutout(skylineSensitivity, ignoreWhiteClouds, {
                     isLiveAdjust: false,
@@ -1231,7 +1564,7 @@ export function DepthCutoutStudioModal({
                 }
               >
                 <Mountain size={15} color="var(--sky)" />
-                عزل جبال وأفق (Skyline)
+                عزل جبال وأفق (Skyline) — فوري
               </button>
 
               <div className="cutout-slider-row" style={{ marginTop: 9 }}>
@@ -1245,7 +1578,7 @@ export function DepthCutoutStudioModal({
                   max={65}
                   step={1}
                   value={skylineSensitivity}
-                  disabled={busy || workDims.width === 0}
+                  disabled={skylineDisabled}
                   onChange={(e) => {
                     const next = Number(e.target.value);
                     setSkylineSensitivity(next);
@@ -1270,7 +1603,7 @@ export function DepthCutoutStudioModal({
                 <input
                   type="checkbox"
                   checked={ignoreWhiteClouds}
-                  disabled={busy || workDims.width === 0}
+                  disabled={skylineDisabled}
                   onChange={(e) => {
                     const next = e.target.checked;
                     setIgnoreWhiteClouds(next);
@@ -1469,10 +1802,10 @@ export function DepthCutoutStudioModal({
             <button
               type="button"
               className="btn btn-secondary"
-              disabled={busy}
-              onClick={() => onClose?.()}
+              disabled={saving || loadingImage}
+              onClick={() => (aiRunning ? cancelAiSegmentation() : handleRequestClose())}
             >
-              إلغاء
+              {aiRunning ? 'إلغاء العزل' : 'إلغاء'}
             </button>
             <button
               type="button"

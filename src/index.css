@@ -2509,6 +2509,20 @@ img {
   background: rgba(52, 211, 153, 0.18);
 }
 
+.cutout-ai-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--rose-soft);
+  border: 1px solid var(--rose-border);
+  color: var(--rose);
+  font-size: 0.74rem;
+  line-height: 1.48;
+}
+
 .cutout-studio-hint {
   width: 100%;
   padding: 8px 12px;

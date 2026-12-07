@@ -1642,7 +1642,7 @@ export function WidgetsTab({
         <div className="page-title-group">
           <h1>الويدجيت وأدوات العمق والثيمات</h1>
           <p>
-            تحكم فردي في {widgets.length} ويدجيت أصلية، و{depthTools.length} أداة عمق، و{styleControls.length} ثيم وخط، وويدجيت JSON عن بُعد
+            تحكم فردي في {widgets.length} ويدجيت أصلية، و{depthTools.length} أداة عمق، و{styleControls.length} ثيم وخط ومؤثر، وويدجيت JSON عن بُعد
           </p>
         </div>
 

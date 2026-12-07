@@ -2641,3 +2641,115 @@ img {
   }
 }
 
+/* ==================== Gallery Mood / Category Tag Picker ==================== */
+.mood-tag-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mood-tag-card-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: var(--glass-bg-soft);
+  border: 1px solid var(--glass-border);
+}
+
+.mood-tag-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mood-tag-card-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mood-cat-select {
+  border-radius: 7px;
+  border: 1px solid var(--glass-border-strong);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  padding: 3px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  max-width: 150px;
+  cursor: pointer;
+}
+
+.mood-cat-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mood-tag-mini {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-base);
+  border: 1px solid var(--glass-border);
+  width: 100%;
+}
+
+.mood-tag-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: none;
+  border-radius: 7px;
+  padding: 5px 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.mood-tag-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.mood-tag-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mood-tag-btn.active-neutral {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.mood-tag-btn.active-white {
+  background: #ffffff;
+  color: #181a1f;
+  font-weight: 700;
+}
+
+.mood-tag-btn.active-amber {
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-weight: 700;
+}
+
+.mood-tag-btn.active-emerald {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  font-weight: 700;
+}

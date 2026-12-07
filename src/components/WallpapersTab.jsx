@@ -25,6 +25,9 @@ import {
   Save,
   Scissors,
   Paintbrush,
+  Palette,
+  Mountain,
+  Tag,
 } from 'lucide-react';
 import { supabase, triggerSilentSync, WALLPAPERS_BUCKET } from '../lib/supabase';
 import {
@@ -50,13 +53,22 @@ const WALLPAPER_TYPES = [
   { value: 'standard', label: 'عادية Standard', icon: ImageIcon },
 ];
 
+const GALLERY_MOOD_TAGS = [
+  { slug: 'dark', labelAr: 'داكنة', labelEn: 'Dark', tone: 'neutral', icon: Moon },
+  { slug: 'light', labelAr: 'فاتحة', labelEn: 'Light', tone: 'white', icon: Sun },
+  { slug: 'colorful', labelAr: 'ملونة', labelEn: 'Colorful', tone: 'amber', icon: Palette },
+  { slug: 'nature', labelAr: 'طبيعة', labelEn: 'Nature', tone: 'emerald', icon: Mountain },
+];
+
+const MOOD_TAG_MAP = Object.fromEntries(GALLERY_MOOD_TAGS.map((t) => [t.slug, t]));
+
 const hasNightVariant = (type) => type === 'dual_day_night' || type === 'depth_dual_day_night';
 const hasDepthSupport = (type) => type === 'depth' || type === 'depth_dual_day_night';
 
 const INITIAL_FORM = {
   title_ar: '',
   title_en: '',
-  category_slug: 'depth',
+  category_slug: 'dark',
   wallpaper_type: 'depth',
   target_audience: 'all',
   sort_order: 0,
@@ -163,6 +175,22 @@ export function WallpapersTab({
     return map;
   }, [categories]);
 
+  const availableMoodTags = useMemo(() => {
+    if (!categories || categories.length === 0) return [];
+    const slugSet = new Set(categories.map((c) => c.slug));
+    return GALLERY_MOOD_TAGS.filter((t) => slugSet.has(t.slug));
+  }, [categories]);
+
+  const categoryCounts = useMemo(() => {
+    const map = {};
+    wallpapers.forEach((w) => {
+      if (w.category_slug) {
+        map[w.category_slug] = (map[w.category_slug] || 0) + 1;
+      }
+    });
+    return map;
+  }, [wallpapers]);
+
   const counts = useMemo(() => {
     let builtin = 0;
     let cloud = 0;
@@ -228,7 +256,12 @@ export function WallpapersTab({
         const matchAr = (item.title_ar || '').toLowerCase().includes(q);
         const matchEn = (item.title_en || '').toLowerCase().includes(q);
         const matchKey = (item.builtin_asset_key || '').toLowerCase().includes(q);
-        if (!matchAr && !matchEn && !matchKey) return false;
+        const matchCatSlug = (item.category_slug || '').toLowerCase().includes(q);
+        const matchCatAr = (categoryNameMap[item.category_slug] || '').toLowerCase().includes(q);
+        const matchMoodAr = (MOOD_TAG_MAP[item.category_slug]?.labelAr || '').toLowerCase().includes(q);
+        if (!matchAr && !matchEn && !matchKey && !matchCatSlug && !matchCatAr && !matchMoodAr) {
+          return false;
+        }
       }
       return true;
     });
@@ -239,6 +272,7 @@ export function WallpapersTab({
     selectedType,
     selectedAudience,
     searchQuery,
+    categoryNameMap,
   ]);
 
   async function copyDeepLink(wp) {
@@ -297,7 +331,8 @@ export function WallpapersTab({
     setNightPreview('');
     setForm({
       ...INITIAL_FORM,
-      category_slug: categories[0]?.slug || 'depth',
+      category_slug:
+        categories.find((c) => c.slug === 'dark')?.slug || categories[0]?.slug || 'dark',
     });
   }
 
@@ -633,6 +668,26 @@ export function WallpapersTab({
     }
   }
 
+  async function handleChangeCategory(wallpaper, nextSlug) {
+    const cleanSlug = nextSlug || '';
+    if ((wallpaper.category_slug || '') === cleanSlug) return;
+    setBusyCardIds((prev) => ({ ...prev, [wallpaper.id]: true }));
+    try {
+      const { error } = await supabase
+        .from('wallpapers')
+        .update({ category_slug: cleanSlug || null })
+        .eq('id', wallpaper.id);
+      if (error) throw error;
+      triggerSilentSync({ topic: 'all_users' });
+      notify('تم تحديث تصنيف المعرض وإرسال المزامنة الفورية', 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(`فشل تحديث تصنيف المعرض: ${err.message}`, 'error');
+    } finally {
+      setBusyCardIds((prev) => ({ ...prev, [wallpaper.id]: false }));
+    }
+  }
+
   async function confirmDeleteOrHideWallpaper() {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -860,7 +915,7 @@ export function WallpapersTab({
 
             <div className="field">
               <label className="field-label" htmlFor="wp-category">
-                القسم
+                تصنيف المعرض / المزاج <span className="field-hint">(لتصفية المعرض بجانب النوع)</span>
               </label>
               <select
                 id="wp-category"
@@ -870,10 +925,30 @@ export function WallpapersTab({
               >
                 {categories.map((cat) => (
                   <option key={cat.slug} value={cat.slug}>
-                    {cat.name_ar} ({cat.name_en})
+                    {MOOD_TAG_MAP[cat.slug]?.labelAr || cat.name_ar} ({cat.name_en})
                   </option>
                 ))}
               </select>
+              {availableMoodTags.length > 0 && (
+                <div className="mood-tag-picker" role="group" aria-label="وسوم مزاج الخلفية السريعة">
+                  {availableMoodTags.map((tag) => {
+                    const Icon = tag.icon;
+                    const active = form.category_slug === tag.slug;
+                    return (
+                      <button
+                        key={tag.slug}
+                        type="button"
+                        className={`chip${active ? ' active' : ''}`}
+                        style={{ padding: '4px 10px', fontSize: '0.73rem' }}
+                        onClick={() => setForm((p) => ({ ...p, category_slug: tag.slug }))}
+                      >
+                        <Icon size={12} />
+                        {tag.labelAr}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="field">
@@ -1346,24 +1421,30 @@ export function WallpapersTab({
         </div>
 
         <div className="filter-strip" style={{ marginBottom: 8 }}>
+          <span className="field-hint" style={{ marginLeft: 4 }}>التصنيف:</span>
           <button
             type="button"
             className={`chip${selectedCategory === 'all' ? ' active' : ''}`}
             onClick={() => setSelectedCategory('all')}
           >
             جميع الأقسام
+            <span className="chip-count">({wallpapers.length})</span>
           </button>
-          {categories.map((cat) => (
-            <button
-              key={cat.slug}
-              type="button"
-              className={`chip${selectedCategory === cat.slug ? ' active' : ''}`}
-              onClick={() => setSelectedCategory(cat.slug)}
-            >
-              {cat.name_ar}
-              {!cat.is_active && <span style={{ opacity: 0.6 }}>(مخفي)</span>}
-            </button>
-          ))}
+          {categories.map((cat) => {
+            const moodMeta = MOOD_TAG_MAP[cat.slug];
+            return (
+              <button
+                key={cat.slug}
+                type="button"
+                className={`chip${selectedCategory === cat.slug ? ' active' : ''}`}
+                onClick={() => setSelectedCategory(cat.slug)}
+              >
+                {moodMeta ? moodMeta.labelAr : cat.name_ar}
+                {!cat.is_active && <span style={{ opacity: 0.6 }}>(مخفي)</span>}
+                <span className="chip-count">({categoryCounts[cat.slug] || 0})</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="filter-strip" style={{ marginBottom: 8 }}>
@@ -1434,6 +1515,9 @@ export function WallpapersTab({
             const isBusy = Boolean(busyCardIds[wp.id]);
             const aud = wp.target_audience || 'all';
             const audBadge = getAudienceBadge(aud);
+            const moodMeta = MOOD_TAG_MAP[wp.category_slug];
+            const cardCategoryLabel =
+              moodMeta?.labelAr || categoryNameMap[wp.category_slug] || wp.category_slug || '';
 
             return (
               <article key={wp.id} className="glass-panel wallpaper-card">
@@ -1468,6 +1552,12 @@ export function WallpapersTab({
                         {hasNightVariant(wp.wallpaper_type) && <Sun size={11} />}
                         {typeLabel(wp.wallpaper_type)}
                       </span>
+                      {cardCategoryLabel && !(isDepth && wp.category_slug === 'depth') && (
+                        <span className="wallpaper-media-pill">
+                          <Tag size={10} />
+                          {cardCategoryLabel}
+                        </span>
+                      )}
                       {wp.is_builtin && (
                         <span className="badge badge-sky">
                           <HardDrive size={11} /> مدمجة
@@ -1539,7 +1629,7 @@ export function WallpapersTab({
                     <div style={{ minWidth: 0 }}>
                       <h3 className="wallpaper-title">{wp.title_ar}</h3>
                       <p className="wallpaper-sub">
-                        {categoryNameMap[wp.category_slug] || wp.category_slug || 'بدون قسم'}
+                        {cardCategoryLabel || 'بدون قسم'}
                         {wp.title_en ? ` • ${wp.title_en}` : ''}
                       </p>
                     </div>
@@ -1726,6 +1816,51 @@ export function WallpapersTab({
                     </div>
                   )}
 
+                  {/* Mood / Gallery Filter Tag quick selector */}
+                  <div className="mood-tag-card-box">
+                    <div className="mood-tag-card-head">
+                      <span className="mood-tag-card-label">
+                        <Tag size={11} />
+                        تصنيف المعرض
+                      </span>
+                      <select
+                        className="mood-cat-select"
+                        disabled={isBusy}
+                        value={wp.category_slug || ''}
+                        onChange={(e) => handleChangeCategory(wp, e.target.value)}
+                        aria-label={`تصنيف المعرض لـ ${wp.title_ar}`}
+                      >
+                        <option value="">بدون قسم</option>
+                        {categories.map((cat) => (
+                          <option key={cat.slug} value={cat.slug}>
+                            {MOOD_TAG_MAP[cat.slug]?.labelAr || cat.name_ar}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {availableMoodTags.length > 0 && (
+                      <div className="mood-tag-mini">
+                        {availableMoodTags.map((tag) => {
+                          const Icon = tag.icon;
+                          const isCurrent = wp.category_slug === tag.slug;
+                          return (
+                            <button
+                              key={tag.slug}
+                              type="button"
+                              disabled={isBusy}
+                              className={`mood-tag-btn${isCurrent ? ` active-${tag.tone}` : ''}`}
+                              onClick={() => handleChangeCategory(wp, tag.slug)}
+                              title={`تعيين كـ ${tag.labelAr} (${tag.labelEn})`}
+                            >
+                              <Icon size={11} />
+                              {tag.labelAr}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Audience inline selector */}
                   <div className="audience-mini">
                     {AUDIENCE_OPTIONS.map((opt) => (
@@ -1855,7 +1990,7 @@ export function WallpapersTab({
 
                 <div className="field">
                   <label className="field-label" htmlFor="edit-wp-cat">
-                    القسم
+                    تصنيف المعرض / المزاج <span className="field-hint">(لتصفية المعرض بجانب النوع)</span>
                   </label>
                   <select
                     id="edit-wp-cat"
@@ -1865,10 +2000,30 @@ export function WallpapersTab({
                   >
                     {categories.map((cat) => (
                       <option key={cat.slug} value={cat.slug}>
-                        {cat.name_ar} ({cat.name_en})
+                        {MOOD_TAG_MAP[cat.slug]?.labelAr || cat.name_ar} ({cat.name_en})
                       </option>
                     ))}
                   </select>
+                  {availableMoodTags.length > 0 && (
+                    <div className="mood-tag-picker" role="group" aria-label="وسوم مزاج الخلفية السريعة">
+                      {availableMoodTags.map((tag) => {
+                        const Icon = tag.icon;
+                        const active = editForm.category_slug === tag.slug;
+                        return (
+                          <button
+                            key={tag.slug}
+                            type="button"
+                            className={`chip${active ? ' active' : ''}`}
+                            style={{ padding: '4px 10px', fontSize: '0.73rem' }}
+                            onClick={() => setEditForm((p) => ({ ...p, category_slug: tag.slug }))}
+                          >
+                            <Icon size={12} />
+                            {tag.labelAr}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="field">

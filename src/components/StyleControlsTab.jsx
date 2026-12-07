@@ -15,6 +15,7 @@ import {
   Loader2,
   RefreshCw,
   Unlock,
+  Wand2,
 } from 'lucide-react';
 import { supabase, triggerSilentSync } from '../lib/supabase';
 
@@ -54,6 +55,13 @@ const STYLE_TABS = [
     icon: Sparkles,
     categories: ['glass_clock_style'],
   },
+  {
+    id: 'wallpaper_effect',
+    label: 'مؤثرات الخلفيات',
+    subtitle: 'مؤثرات الزجاج المضلّع والتمويه والحبيبات على الخلفيات',
+    icon: Wand2,
+    categories: ['wallpaper_effect'],
+  },
 ];
 
 const CATEGORY_OPTIONS = [
@@ -63,6 +71,7 @@ const CATEGORY_OPTIONS = [
   { value: 'arabic_font', label: 'الخطوط العربية (arabic_font)' },
   { value: 'english_font', label: 'الخطوط الإنجليزية (english_font)' },
   { value: 'glass_clock_style', label: 'الساعات الزجاجية (glass_clock_style)' },
+  { value: 'wallpaper_effect', label: 'مؤثرات الخلفيات (wallpaper_effect)' },
 ];
 
 const DIGIT_SUB_FILTERS = [
@@ -219,6 +228,7 @@ export function StyleControlsTab({
       arabic_font: 0,
       english_font: 0,
       glass_clock_style: 0,
+      wallpaper_effect: 0,
     };
     localItems.forEach((item) => {
       if (item.category in byCat) byCat[item.category] += 1;
@@ -527,7 +537,7 @@ export function StyleControlsTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* 5 Category Pill Tabs + Live Sync + Add Button */}
+      {/* 6 Category Pill Tabs + Live Sync + Add Button */}
       <div className="glass-panel section-card" style={{ padding: 14 }}>
         <div
           style={{
@@ -747,7 +757,7 @@ export function StyleControlsTab({
           >
             <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: '0.96rem' }}>
               <Plus size={16} />
-              إضافة ثيم أو خط جديد إلى style_controls
+              إضافة ثيم أو خط أو مؤثر جديد إلى style_controls
             </strong>
             <button
               type="button"

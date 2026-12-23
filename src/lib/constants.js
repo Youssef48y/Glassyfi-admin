@@ -42,6 +42,38 @@ export const WIDGET_CATEGORY_META = {
   dates: { label: 'التواريخ والخط العربي', order: 3 },
   weather: { label: 'ويدجيت الطقس', order: 4 },
   apps: { label: 'مجلدات التطبيقات', order: 5 },
+  sports: { label: 'الرياضة', labelEn: 'Sports', order: 6 },
+};
+
+export const WIDGET_SIZE_META = {
+  sports_ticker_bar: '4x1',
+  sports_match_wide: '4x2',
+  sports_goals_wide: '4x2',
+  sports_fixtures_wide: '4x2',
+  sports_standings_large: '4x4',
+  sports_my_team_square: '4x2',
+  sports_scorers_wide: '4x2',
+};
+
+export const PRO_GRANT_OPTIONS = {
+  paid: {
+    value: 'paid',
+    labelAr: 'مدفوع',
+    labelEn: 'Paid',
+    subtitleAr: 'اشتراك مدفوع تم تأكيد دفعه',
+    badgeClass: 'badge-emerald',
+    title: 'تم تفعيل اشتراك Vitrify PRO بنجاح ✨',
+    body: 'شكراً لاشتراكك في Vitrify PRO! تم تفعيل حسابك بنجاح ويمكنك الآن الاستمتاع بجميع الودجيتات والمميزات الحصرية بالكامل.',
+  },
+  free: {
+    value: 'free',
+    labelAr: 'مجاني',
+    labelEn: 'Free / Gift',
+    subtitleAr: 'هدية مجانية من فريق Vitrify',
+    badgeClass: 'badge-sky',
+    title: 'هدية خاصة لك — تم تفعيل Vitrify PRO مجاناً 🎁',
+    body: 'مبروك! تم تفعيل اشتراك Vitrify PRO لحسابك مجاناً كهدية من فريق Vitrify. استمتع بجميع الودجيتات والمميزات الحصرية الآن!',
+  },
 };
 
 export const DEPTH_GROUP_META = {

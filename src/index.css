@@ -2753,3 +2753,74 @@ img {
   color: var(--emerald);
   font-weight: 700;
 }
+
+/* ==================== Pro Activation Paid vs Free/Gift Selector ==================== */
+.pro-grant-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pro-grant-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 12px 13px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--glass-border-strong);
+  background: var(--glass-bg-soft);
+  color: var(--text-primary);
+  text-align: right;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.pro-grant-card:hover:not(:disabled) {
+  background: var(--bg-card-elevated);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.pro-grant-card:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.pro-grant-card.selected-paid {
+  background: var(--emerald-soft);
+  border-color: var(--emerald-border);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.18) inset;
+}
+
+.pro-grant-card.selected-free {
+  background: var(--sky-soft);
+  border-color: var(--sky-border);
+  box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.18) inset;
+}
+
+.pro-grant-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+}
+
+.pro-grant-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.pro-grant-card-desc {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+@media (max-width: 520px) {
+  .pro-grant-grid {
+    grid-template-columns: 1fr;
+  }
+}

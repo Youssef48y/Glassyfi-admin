@@ -1175,7 +1175,7 @@ export function ConfigTab({
                 <input
                   id="cfg-vname"
                   className="input mono"
-                  placeholder="1.0.0"
+                  placeholder="3.1.1"
                   value={form.latest_version_name}
                   onChange={(e) =>
                     setForm((p) => ({ ...p, latest_version_name: e.target.value }))

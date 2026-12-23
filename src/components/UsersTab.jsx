@@ -36,7 +36,11 @@ import {
   ChevronUp,
   CheckSquare,
   BellOff,
+  Bell,
   Tag,
+  CreditCard,
+  Gift,
+  RotateCcw,
 } from 'lucide-react';
 import { supabase, triggerSilentSync, extractEdgeFunctionError } from '../lib/supabase';
 import {
@@ -55,13 +59,206 @@ import {
   getVersionPolicy,
   getDeviceDisplayInfo,
 } from '../lib/formatters';
-import { ROLE_META, MAX_SHOWS_OPTIONS, getScreenLabelAr } from '../lib/constants';
+import { ROLE_META, MAX_SHOWS_OPTIONS, PRO_GRANT_OPTIONS, getScreenLabelAr } from '../lib/constants';
 import { ToggleSwitch } from './ToggleSwitch';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DeepLinkPicker } from './DeepLinkPicker';
 import { DurationPicker } from './DurationPicker';
 import { ExpiryPicker } from './ExpiryPicker';
 import { LosslessImagePickerField } from './LosslessImagePickerField';
+
+function ProGrantNotificationSection({
+  grantType,
+  onSelectGrantType,
+  autoNotify,
+  onToggleAutoNotify,
+  title,
+  body,
+  onChangeTitle,
+  onChangeBody,
+  messageTouched,
+  onResetTemplate,
+  hasReachableToken,
+  tokenNoticeText,
+  disabled,
+  idPrefix,
+  toggleLabel = 'إرسال إشعار تلقائي للمستخدم',
+}) {
+  const activeOption = grantType ? PRO_GRANT_OPTIONS[grantType] : null;
+  const previewTitle = title.trim() || activeOption?.title || 'اختر نوع التفعيل لعرض رسالة الإشعار...';
+  const previewBody = body.trim() || activeOption?.body || '';
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+      <div className="field">
+        <span className="field-label">
+          <span>نوع تفعيل الاشتراك *</span>
+          {!grantType ? (
+            <span className="badge badge-amber">مطلوب الاختيار</span>
+          ) : (
+            <span className={`badge ${activeOption.badgeClass}`}>
+              {grantType === 'paid' ? <CreditCard size={11} /> : <Gift size={11} />}
+              {activeOption.labelAr} ({activeOption.labelEn})
+            </span>
+          )}
+        </span>
+
+        <div className="pro-grant-grid" role="radiogroup" aria-label="نوع تفعيل Pro">
+          {(['paid', 'free']).map((key) => {
+            const opt = PRO_GRANT_OPTIONS[key];
+            const isSelected = grantType === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                disabled={disabled}
+                className={`pro-grant-card${isSelected ? ` selected-${key}` : ''}`}
+                onClick={() => onSelectGrantType(key)}
+              >
+                <div className="pro-grant-card-head">
+                  <span className="pro-grant-card-title">
+                    {key === 'paid' ? (
+                      <CreditCard size={15} color={isSelected ? 'var(--emerald)' : 'var(--text-secondary)'} />
+                    ) : (
+                      <Gift size={15} color={isSelected ? 'var(--sky)' : 'var(--text-secondary)'} />
+                    )}
+                    {opt.labelAr}
+                    <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                      {opt.labelEn}
+                    </span>
+                  </span>
+                  {isSelected && (
+                    <Check
+                      size={15}
+                      color={key === 'paid' ? 'var(--emerald)' : 'var(--sky)'}
+                    />
+                  )}
+                </div>
+                <span className="pro-grant-card-desc">{opt.subtitleAr}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="switch-row">
+        <div className="switch-meta">
+          <span className="switch-title">
+            <Bell size={14} color={autoNotify ? 'var(--emerald)' : 'var(--text-muted)'} />
+            {toggleLabel}
+          </span>
+          <span className="switch-desc">
+            يرسل إشعاراً مباشراً فور التفعيل عبر FCM مع مزامنة فورية للتطبيق
+          </span>
+        </div>
+        <ToggleSwitch
+          checked={autoNotify}
+          onChange={onToggleAutoNotify}
+          disabled={disabled}
+          tone="emerald"
+          ariaLabel={toggleLabel}
+        />
+      </div>
+
+      {autoNotify && !hasReachableToken && (
+        <div
+          className="glass-subcard"
+          style={{
+            padding: '10px 12px',
+            borderColor: 'var(--amber-border)',
+            background: 'var(--amber-soft)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: '0.78rem',
+            color: 'var(--amber)',
+          }}
+        >
+          <BellOff size={15} style={{ flexShrink: 0 }} />
+          <span>{tokenNoticeText}</span>
+        </div>
+      )}
+
+      {autoNotify && hasReachableToken && (
+        <div className="glass-subcard" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 9 }}>
+          <div className="field-label" style={{ marginBottom: 0 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Send size={13} color="var(--sky)" />
+              معاينة رسالة الإشعار (قابلة للتعديل)
+            </span>
+            {grantType && messageTouched && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+                disabled={disabled}
+                onClick={onResetTemplate}
+              >
+                <RotateCcw size={12} />
+                استعادة النص الافتراضي
+              </button>
+            )}
+          </div>
+
+          {!grantType ? (
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', padding: '6px 2px' }}>
+              اختر «مدفوع» أو «مجاني» أعلاه لتعبئة نص الإشعار التلقائي المناسب ومعاينته هنا.
+            </div>
+          ) : (
+            <>
+              <div className="field">
+                <label className="field-label" htmlFor={`${idPrefix}-title`} style={{ fontSize: '0.75rem' }}>
+                  عنوان الإشعار
+                </label>
+                <input
+                  id={`${idPrefix}-title`}
+                  className="input"
+                  value={title}
+                  disabled={disabled}
+                  onChange={(e) => onChangeTitle(e.target.value)}
+                  placeholder="عنوان الإشعار..."
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor={`${idPrefix}-body`} style={{ fontSize: '0.75rem' }}>
+                  نص الإشعار
+                </label>
+                <textarea
+                  id={`${idPrefix}-body`}
+                  className="textarea"
+                  style={{ minHeight: 74 }}
+                  value={body}
+                  disabled={disabled}
+                  onChange={(e) => onChangeBody(e.target.value)}
+                  placeholder="نص الإشعار..."
+                />
+              </div>
+
+              <div className="push-preview">
+                <div className="push-preview-head">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Sparkles size={12} color="var(--amber)" />
+                    Vitrify • الآن
+                  </span>
+                  <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                    glassyfi://pro
+                  </span>
+                </div>
+                <strong style={{ fontSize: '0.84rem', lineHeight: 1.4 }}>{previewTitle}</strong>
+                <span style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                  {previewBody}
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function UsersTab({
   users,
@@ -106,7 +303,16 @@ export function UsersTab({
 
   // Bulk Pro & Ban forms
   const [bulkProDur, setBulkProDur] = useState({ amount: 30, unit: 'days' });
+  const [bulkProGrantType, setBulkProGrantType] = useState(''); // '' | 'paid' | 'free'
+  const [bulkProAutoNotify, setBulkProAutoNotify] = useState(true);
+  const [bulkProMsgTitle, setBulkProMsgTitle] = useState('');
+  const [bulkProMsgBody, setBulkProMsgBody] = useState('');
+  const [bulkProMsgTouched, setBulkProMsgTouched] = useState(false);
   const [bulkBanReason, setBulkBanReason] = useState('');
+
+  // Single-user Pro activation modal (Paid vs Free/Gift + auto push notification)
+  const [proGrantModal, setProGrantModal] = useState(null);
+  const [proGrantSaving, setProGrantSaving] = useState(false);
 
   // Selected user drawer state
   const [selectedDeviceId, setSelectedDeviceId] = useState(null);
@@ -454,8 +660,55 @@ export function UsersTab({
     }
   }
 
-  async function handleGrantPro(user) {
-    const spec = computeDurationSpec(proDuration.amount, proDuration.unit);
+  function openProGrantModal(user) {
+    setProGrantModal({
+      user,
+      duration: { ...proDuration },
+      grantType: '', // Required explicit choice: 'paid' | 'free'
+      autoNotify: true,
+      title: '',
+      body: '',
+      messageTouched: false,
+    });
+  }
+
+  function handleSelectSingleProGrantType(nextType) {
+    const tpl = PRO_GRANT_OPTIONS[nextType];
+    if (!tpl) return;
+    setProGrantModal((prev) => {
+      if (!prev) return prev;
+      const shouldReplaceMsg = !prev.messageTouched || (!prev.title.trim() && !prev.body.trim());
+      return {
+        ...prev,
+        grantType: nextType,
+        title: shouldReplaceMsg ? tpl.title : prev.title,
+        body: shouldReplaceMsg ? tpl.body : prev.body,
+        messageTouched: shouldReplaceMsg ? false : prev.messageTouched,
+      };
+    });
+  }
+
+  async function handleConfirmGrantPro(e) {
+    e.preventDefault();
+    if (!proGrantModal) return;
+
+    const { user, duration, grantType, autoNotify, title, body } = proGrantModal;
+    const grantMeta = PRO_GRANT_OPTIONS[grantType];
+    if (!grantMeta) {
+      notify('يرجى اختيار نوع التفعيل أولاً (مدفوع أو مجاني)', 'error');
+      return;
+    }
+
+    const cleanToken = (user.fcm_token || '').trim();
+    const cleanTitle = title.trim();
+    const cleanBody = body.trim();
+    if (autoNotify && cleanToken && (!cleanTitle || !cleanBody)) {
+      notify('يرجى إدخال عنوان ونص الإشعار التلقائي أو إيقاف خيار الإشعار', 'error');
+      return;
+    }
+
+    const spec = computeDurationSpec(duration.amount, duration.unit);
+    setProGrantSaving(true);
     setDrawerBusy(true);
     try {
       let expiresAt = null;
@@ -473,16 +726,69 @@ export function UsersTab({
         .update({
           is_pro: true,
           pro_expires_at: expiresAt,
+          pro_grant_type: grantType,
         })
         .eq('device_id', user.device_id);
 
       if (error) throw error;
-      await syncDevice(user);
-      notify(`تم تفعيل Pro (${spec.labelAr}) للمستخدم ${user.user_code}`, 'success');
+
+      // Pro is now activated in Supabase — never roll back if FCM push fails or token is missing
+      const grantSummary = `${grantMeta.labelAr} • ${spec.labelAr}`;
+      if (autoNotify) {
+        if (!cleanToken) {
+          await syncDevice(user);
+          notify(
+            `تم تفعيل Pro (${grantSummary}) للمستخدم ${user.user_code} بنجاح — لكن لا يوجد FCM Token مسجّل لهذا الجهاز فلم يُرسل إشعار`,
+            'info',
+          );
+        } else {
+          try {
+            const { data: pushData, error: pushError } = await supabase.functions.invoke('send-push', {
+              body: {
+                fcm_token: cleanToken,
+                target_label: `${user.user_code} (Pro ${grantMeta.labelAr})`,
+                title: cleanTitle,
+                body: cleanBody,
+                deep_link: 'glassyfi://pro',
+                also_silent_sync: true,
+              },
+            });
+            if (pushError || !pushData?.ok) {
+              const errMsg = await extractEdgeFunctionError(
+                pushError,
+                pushData,
+                'تعذر تسليم إشعار FCM',
+              );
+              await triggerSilentSync({ topic: 'all_users' });
+              notify(
+                `تم تفعيل Pro (${grantSummary}) للمستخدم ${user.user_code} بنجاح، لكن تعذر إرسال الإشعار: ${errMsg}`,
+                'info',
+              );
+            } else {
+              notify(
+                `تم تفعيل Pro (${grantSummary}) وإرسال إشعار التفعيل إلى ${user.user_code} بنجاح ✨`,
+                'success',
+              );
+            }
+          } catch (pushErr) {
+            await triggerSilentSync({ topic: 'all_users' });
+            notify(
+              `تم تفعيل Pro (${grantSummary}) للمستخدم ${user.user_code} بنجاح، لكن تعذر إرسال الإشعار: ${pushErr.message}`,
+              'info',
+            );
+          }
+        }
+      } else {
+        await syncDevice(user);
+        notify(`تم تفعيل Pro (${grantSummary}) للمستخدم ${user.user_code}`, 'success');
+      }
+
+      setProGrantModal(null);
       await onRefresh();
     } catch (err) {
       notify(`فشل تفعيل Pro: ${err.message}`, 'error');
     } finally {
+      setProGrantSaving(false);
       setDrawerBusy(false);
     }
   }
@@ -496,6 +802,7 @@ export function UsersTab({
           is_pro: false,
           pro_expires_at: null,
           activated_via_promo: false,
+          pro_grant_type: null,
         })
         .eq('device_id', user.device_id);
       if (error) throw error;
@@ -822,6 +1129,11 @@ export function UsersTab({
       setBulkPopExpiry({ amount: 0, unit: 'never' });
     } else if (modalType === 'pro') {
       setBulkProDur({ amount: 30, unit: 'days' });
+      setBulkProGrantType('');
+      setBulkProAutoNotify(true);
+      setBulkProMsgTitle('');
+      setBulkProMsgBody('');
+      setBulkProMsgTouched(false);
     } else if (modalType === 'ban') {
       setBulkBanReason('');
     }
@@ -934,26 +1246,117 @@ export function UsersTab({
     }
   }
 
+  function handleSelectBulkProGrantType(nextType) {
+    const tpl = PRO_GRANT_OPTIONS[nextType];
+    if (!tpl) return;
+    setBulkProGrantType(nextType);
+    if (!bulkProMsgTouched || (!bulkProMsgTitle.trim() && !bulkProMsgBody.trim())) {
+      setBulkProMsgTitle(tpl.title);
+      setBulkProMsgBody(tpl.body);
+      setBulkProMsgTouched(false);
+    }
+  }
+
   async function handleBulkPro(grant) {
+    if (grant) {
+      const grantMeta = PRO_GRANT_OPTIONS[bulkProGrantType];
+      if (!grantMeta) {
+        notify('يرجى اختيار نوع التفعيل أولاً (مدفوع أو مجاني)', 'error');
+        return;
+      }
+      if (
+        bulkProAutoNotify &&
+        selectedFcmTokens.length > 0 &&
+        (!bulkProMsgTitle.trim() || !bulkProMsgBody.trim())
+      ) {
+        notify('يرجى إدخال عنوان ونص الإشعار التلقائي أو إيقاف خيار الإشعار', 'error');
+        return;
+      }
+    }
+
     setBulkBusy(true);
     try {
       if (grant) {
+        const grantMeta = PRO_GRANT_OPTIONS[bulkProGrantType];
         const spec = computeDurationSpec(bulkProDur.amount, bulkProDur.unit);
         const expiresAt = spec.totalMinutes > 0 ? spec.buildExpiryIso(new Date()) : null;
         const { error } = await supabase
           .from('app_users')
-          .update({ is_pro: true, pro_expires_at: expiresAt })
+          .update({
+            is_pro: true,
+            pro_expires_at: expiresAt,
+            pro_grant_type: bulkProGrantType,
+          })
           .in('device_id', selectedDeviceIdsArray);
         if (error) throw error;
-        await syncSelectedDevices();
-        notify(
-          `تم تفعيل Pro (${spec.labelAr}) لـ ${selectedDeviceIdsArray.length} جهاز بنجاح`,
-          'success',
-        );
+
+        const totalSelected = selectedDeviceIdsArray.length;
+        const grantSummary = `${grantMeta.labelAr} • ${spec.labelAr}`;
+
+        if (bulkProAutoNotify) {
+          if (selectedFcmTokens.length === 0) {
+            await syncSelectedDevices();
+            notify(
+              `تم تفعيل Pro (${grantSummary}) لـ ${totalSelected} جهاز — لكن لا يوجد FCM Token مسجّل لأي جهاز محدد فلم يُرسل إشعار`,
+              'info',
+            );
+          } else {
+            try {
+              const { data: pushData, error: pushError } = await supabase.functions.invoke('send-push', {
+                body: {
+                  fcm_tokens: selectedFcmTokens,
+                  target_label: `تفعيل Pro (${grantMeta.labelAr}) — ${selectedFcmTokens.length} من أصل ${totalSelected} جهاز`,
+                  title: bulkProMsgTitle.trim(),
+                  body: bulkProMsgBody.trim(),
+                  deep_link: 'glassyfi://pro',
+                  also_silent_sync: true,
+                },
+              });
+              if (pushError || !pushData?.ok) {
+                const errMsg = await extractEdgeFunctionError(
+                  pushError,
+                  pushData,
+                  'تعذر تسليم الإشعار الجماعي',
+                );
+                await syncSelectedDevices();
+                notify(
+                  `تم تفعيل Pro (${grantSummary}) لـ ${totalSelected} جهاز بنجاح، لكن تعذر إرسال الإشعار: ${errMsg}`,
+                  'info',
+                );
+              } else {
+                const sentCount = pushData.sent_count ?? pushData.sentCount ?? selectedFcmTokens.length;
+                const noTokenCount = Math.max(0, totalSelected - selectedFcmTokens.length);
+                notify(
+                  noTokenCount > 0
+                    ? `تم تفعيل Pro (${grantSummary}) لـ ${totalSelected} جهاز وإرسال الإشعار إلى ${sentCount} جهاز (${noTokenCount} بدون FCM Token) ✨`
+                    : `تم تفعيل Pro (${grantSummary}) لـ ${totalSelected} جهاز وإرسال الإشعار إلى ${sentCount} جهاز بنجاح ✨`,
+                  'success',
+                );
+              }
+            } catch (pushErr) {
+              await syncSelectedDevices();
+              notify(
+                `تم تفعيل Pro (${grantSummary}) لـ ${totalSelected} جهاز بنجاح، لكن تعذر إرسال الإشعار: ${pushErr.message}`,
+                'info',
+              );
+            }
+          }
+        } else {
+          await syncSelectedDevices();
+          notify(
+            `تم تفعيل Pro (${grantSummary}) لـ ${totalSelected} جهاز بنجاح`,
+            'success',
+          );
+        }
       } else {
         const { error } = await supabase
           .from('app_users')
-          .update({ is_pro: false, pro_expires_at: null, activated_via_promo: false })
+          .update({
+            is_pro: false,
+            pro_expires_at: null,
+            activated_via_promo: false,
+            pro_grant_type: null,
+          })
           .in('device_id', selectedDeviceIdsArray);
         if (error) throw error;
         await syncSelectedDevices();
@@ -1308,6 +1711,16 @@ export function UsersTab({
                           </span>
                         ) : (
                           <span className="badge badge-neutral">مجاني</span>
+                        )}
+                        {proInfo.active && user.pro_grant_type === 'paid' && (
+                          <span className="badge badge-emerald" title="تفعيل Pro مدفوع">
+                            <CreditCard size={11} /> مدفوع
+                          </span>
+                        )}
+                        {proInfo.active && user.pro_grant_type === 'free' && (
+                          <span className="badge badge-sky" title="تفعيل Pro مجاني / هدية">
+                            <Gift size={11} /> مجاني
+                          </span>
                         )}
                         {proInfo.active && user.activated_via_promo && (
                           <span className="badge badge-sky">برومو</span>
@@ -2097,9 +2510,21 @@ export function UsersTab({
                   <Crown size={15} color="var(--amber)" />
                   تفعيل Pro بمدة مخصصة
                 </span>
-                <span className="badge badge-amber">
-                  {getProStatusInfo(selectedUser).label}
-                </span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                  <span className="badge badge-amber">
+                    {getProStatusInfo(selectedUser).label}
+                  </span>
+                  {getProStatusInfo(selectedUser).active && selectedUser.pro_grant_type === 'paid' && (
+                    <span className="badge badge-emerald">
+                      <CreditCard size={11} /> مدفوع
+                    </span>
+                  )}
+                  {getProStatusInfo(selectedUser).active && selectedUser.pro_grant_type === 'free' && (
+                    <span className="badge badge-sky">
+                      <Gift size={11} /> مجاني
+                    </span>
+                  )}
+                </div>
               </div>
 
               <DurationPicker
@@ -2116,7 +2541,7 @@ export function UsersTab({
                   className="btn btn-primary btn-sm"
                   style={{ flex: 1 }}
                   disabled={drawerBusy}
-                  onClick={() => handleGrantPro(selectedUser)}
+                  onClick={() => openProGrantModal(selectedUser)}
                 >
                   <Crown size={14} />
                   تفعيل ({computeDurationSpec(proDuration.amount, proDuration.unit).labelAr})
@@ -2768,7 +3193,7 @@ export function UsersTab({
               </button>
             </div>
 
-            <div className="field" style={{ marginBottom: 16 }}>
+            <div className="field" style={{ marginBottom: 14 }}>
               <span className="field-label">
                 <span>مدة اشتراك Pro</span>
                 <span className="badge badge-amber">
@@ -2781,6 +3206,38 @@ export function UsersTab({
                 unit={bulkProDur.unit}
                 onChange={setBulkProDur}
                 disabled={bulkBusy}
+              />
+            </div>
+
+            <div style={{ marginBottom: 16 }}>
+              <ProGrantNotificationSection
+                grantType={bulkProGrantType}
+                onSelectGrantType={handleSelectBulkProGrantType}
+                autoNotify={bulkProAutoNotify}
+                onToggleAutoNotify={setBulkProAutoNotify}
+                title={bulkProMsgTitle}
+                body={bulkProMsgBody}
+                onChangeTitle={(v) => {
+                  setBulkProMsgTitle(v);
+                  setBulkProMsgTouched(true);
+                }}
+                onChangeBody={(v) => {
+                  setBulkProMsgBody(v);
+                  setBulkProMsgTouched(true);
+                }}
+                messageTouched={bulkProMsgTouched}
+                onResetTemplate={() => {
+                  const tpl = PRO_GRANT_OPTIONS[bulkProGrantType];
+                  if (!tpl) return;
+                  setBulkProMsgTitle(tpl.title);
+                  setBulkProMsgBody(tpl.body);
+                  setBulkProMsgTouched(false);
+                }}
+                hasReachableToken={selectedFcmTokens.length > 0}
+                tokenNoticeText="لا يوجد FCM Token مسجّل لأي من الأجهزة المحددة — سيتم تفعيل Pro بدون إرسال إشعار."
+                disabled={bulkBusy}
+                idPrefix="bulk-pro-push"
+                toggleLabel={`إرسال إشعار تلقائي للمستخدمين (${selectedFcmTokens.length}/${selectedIds.size} يملكون إشعارات)`}
               />
             </div>
 
@@ -2806,13 +3263,15 @@ export function UsersTab({
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={bulkBusy}
+                  disabled={bulkBusy || !bulkProGrantType}
                   onClick={() => handleBulkPro(true)}
                 >
                   <Crown size={14} />
                   {bulkBusy
                     ? 'جاري التحديث...'
-                    : `تفعيل (${computeDurationSpec(bulkProDur.amount, bulkProDur.unit).labelAr})`}
+                    : !bulkProGrantType
+                      ? 'اختر مدفوع أو مجاني للتفعيل'
+                      : `تفعيل (${PRO_GRANT_OPTIONS[bulkProGrantType].labelAr} • ${computeDurationSpec(bulkProDur.amount, bulkProDur.unit).labelAr})`}
                 </button>
               </div>
             </div>
@@ -2889,6 +3348,138 @@ export function UsersTab({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Single-User Pro Activation Modal (Paid vs Free/Gift + Auto Push Notification) */}
+      {proGrantModal && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 95 }}
+          onClick={() => !proGrantSaving && setProGrantModal(null)}
+        >
+          <div
+            className="modal-box"
+            style={{ maxWidth: 560 }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="تأكيد تفعيل اشتراك Vitrify PRO"
+          >
+            <div className="modal-head">
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Crown size={18} color="var(--amber)" />
+                تفعيل اشتراك Vitrify PRO
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                disabled={proGrantSaving}
+                onClick={() => setProGrantModal(null)}
+                aria-label="إغلاق"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmGrantPro} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div
+                className="glass-subcard"
+                style={{
+                  padding: '10px 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span className="mono" style={{ fontWeight: 700, fontSize: '0.88rem' }}>
+                    {proGrantModal.user.user_code}
+                  </span>
+                  <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                    {getDeviceDisplayInfo(proGrantModal.user).fullLabel}
+                  </span>
+                </div>
+                <span className="badge badge-amber">
+                  المدة: {computeDurationSpec(proGrantModal.duration.amount, proGrantModal.duration.unit).labelAr}
+                </span>
+              </div>
+
+              <ProGrantNotificationSection
+                grantType={proGrantModal.grantType}
+                onSelectGrantType={handleSelectSingleProGrantType}
+                autoNotify={proGrantModal.autoNotify}
+                onToggleAutoNotify={(v) =>
+                  setProGrantModal((prev) => (prev ? { ...prev, autoNotify: v } : prev))
+                }
+                title={proGrantModal.title}
+                body={proGrantModal.body}
+                onChangeTitle={(v) =>
+                  setProGrantModal((prev) =>
+                    prev ? { ...prev, title: v, messageTouched: true } : prev,
+                  )
+                }
+                onChangeBody={(v) =>
+                  setProGrantModal((prev) =>
+                    prev ? { ...prev, body: v, messageTouched: true } : prev,
+                  )
+                }
+                messageTouched={proGrantModal.messageTouched}
+                onResetTemplate={() => {
+                  const tpl = PRO_GRANT_OPTIONS[proGrantModal.grantType];
+                  if (!tpl) return;
+                  setProGrantModal((prev) =>
+                    prev
+                      ? { ...prev, title: tpl.title, body: tpl.body, messageTouched: false }
+                      : prev,
+                  );
+                }}
+                hasReachableToken={Boolean((proGrantModal.user.fcm_token || '').trim())}
+                tokenNoticeText="لا يوجد FCM Token مسجّل لهذا الجهاز حالياً — سيتم تفعيل Pro بنجاح دون إرسال إشعار."
+                disabled={proGrantSaving}
+                idPrefix="single-pro-push"
+                toggleLabel="إرسال إشعار تلقائي للمستخدم"
+              />
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 2 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={proGrantSaving}
+                  onClick={() => setProGrantModal(null)}
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={proGrantSaving || !proGrantModal.grantType}
+                >
+                  {proGrantSaving ? (
+                    <>
+                      <Loader2 size={14} className="spinner" />
+                      جاري التفعيل والإرسال...
+                    </>
+                  ) : !proGrantModal.grantType ? (
+                    <>
+                      <Crown size={14} />
+                      اختر مدفوع أو مجاني للتأكيد
+                    </>
+                  ) : (
+                    <>
+                      <Crown size={14} />
+                      تأكيد التفعيل ({PRO_GRANT_OPTIONS[proGrantModal.grantType].labelAr})
+                      {proGrantModal.autoNotify && (proGrantModal.user.fcm_token || '').trim()
+                        ? ' + إرسال الإشعار'
+                        : ''}
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

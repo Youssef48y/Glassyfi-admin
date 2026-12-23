@@ -28,11 +28,13 @@ import {
   Star,
   Flame,
   Palette,
+  Trophy,
 } from 'lucide-react';
 import { supabase, triggerSilentSync } from '../lib/supabase';
 import {
   AUDIENCE_OPTIONS,
   WIDGET_CATEGORY_META,
+  WIDGET_SIZE_META,
   DEPTH_GROUP_META,
   getAudienceBadge,
 } from '../lib/constants';
@@ -288,6 +290,8 @@ function WidgetControlCard({
   itemKey,
   titleAr,
   titleEn,
+  category = null,
+  sizeLabel = null,
   sortOrder,
   isVisible,
   isPro,
@@ -393,6 +397,17 @@ function WidgetControlCard({
             {isNew && (
               <span className="badge badge-white">
                 <Sparkles size={11} /> جديد
+              </span>
+            )}
+            {category && (
+              <span className={`badge ${category === 'sports' ? 'badge-emerald' : 'badge-neutral'}`}>
+                {category === 'sports' && <Trophy size={11} />}
+                {WIDGET_CATEGORY_META[category]?.label || category}
+              </span>
+            )}
+            {sizeLabel && (
+              <span className="badge badge-sky mono" title="حجم الويدجيت على الشاشة الرئيسية">
+                {sizeLabel}
               </span>
             )}
             {showMostUsedControls && (
@@ -774,6 +789,11 @@ function QuickReorderRow({
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <strong style={{ fontSize: '0.9rem', lineHeight: 1.3 }}>{item.title_ar}</strong>
+            {WIDGET_SIZE_META[item.widget_key] && (
+              <span className="badge badge-sky mono" style={{ padding: '2px 7px', fontSize: '0.67rem' }}>
+                {WIDGET_SIZE_META[item.widget_key]}
+              </span>
+            )}
             {item.is_pro && (
               <span className="badge badge-amber" style={{ padding: '2px 7px', fontSize: '0.67rem' }}>
                 <Crown size={10} /> Pro
@@ -1812,7 +1832,7 @@ export function WidgetsTab({
                 ترتيب المعرض الموحّد
                 <span className="chip-count">({widgets.length})</span>
               </button>
-              {['analog', 'digital_glass', 'dates', 'weather', 'apps'].map((cat) => {
+              {['analog', 'digital_glass', 'dates', 'weather', 'apps', 'sports'].map((cat) => {
                 const count = widgets.filter((w) => w.category === cat).length;
                 return (
                   <button
@@ -1824,6 +1844,7 @@ export function WidgetsTab({
                       setGalleryView('grouped');
                     }}
                   >
+                    {cat === 'sports' && <Trophy size={12} />}
                     {WIDGET_CATEGORY_META[cat]?.label || cat}
                     <span className="chip-count">({count})</span>
                   </button>
@@ -1921,6 +1942,8 @@ export function WidgetsTab({
                   itemKey={w.widget_key}
                   titleAr={w.title_ar}
                   titleEn={w.title_en}
+                  category={w.category}
+                  sizeLabel={WIDGET_SIZE_META[w.widget_key] || null}
                   sortOrder={w.sort_order}
                   isVisible={w.is_visible}
                   isPro={w.is_pro}
@@ -1975,6 +1998,8 @@ export function WidgetsTab({
                   itemKey={w.widget_key}
                   titleAr={w.title_ar}
                   titleEn={w.title_en}
+                  category={w.category}
+                  sizeLabel={WIDGET_SIZE_META[w.widget_key] || null}
                   sortOrder={w.sort_order}
                   isVisible={w.is_visible}
                   isPro={w.is_pro}
@@ -2022,7 +2047,15 @@ export function WidgetsTab({
           groupedWidgets.map(([catKey, items]) => (
             <div key={catKey}>
               <div className="group-divider">
-                <h2>{WIDGET_CATEGORY_META[catKey]?.label || catKey}</h2>
+                <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  {catKey === 'sports' && <Trophy size={17} color="var(--emerald)" />}
+                  {WIDGET_CATEGORY_META[catKey]?.label || catKey}
+                  {WIDGET_CATEGORY_META[catKey]?.labelEn && (
+                    <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-secondary)' }}>
+                      ({WIDGET_CATEGORY_META[catKey].labelEn})
+                    </span>
+                  )}
+                </h2>
                 <span className="badge badge-neutral">{items.length} ويدجيت</span>
               </div>
               <div className="cards-grid cols-3">
@@ -2032,6 +2065,8 @@ export function WidgetsTab({
                     itemKey={w.widget_key}
                     titleAr={w.title_ar}
                     titleEn={w.title_en}
+                    category={w.category}
+                    sizeLabel={WIDGET_SIZE_META[w.widget_key] || null}
                     sortOrder={w.sort_order}
                     isVisible={w.is_visible}
                     isPro={w.is_pro}

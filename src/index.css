@@ -3810,3 +3810,267 @@ img {
   }
 }
 
+/* ==================== Studio Numeral Toggle (123 / ١٢٣) ==================== */
+.studio-numeral-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-base);
+  border: 1px solid var(--glass-border-strong);
+  gap: 2px;
+}
+
+.studio-numeral-btn {
+  border: none;
+  border-radius: 999px;
+  min-height: 28px;
+  min-width: 42px;
+  padding: 3px 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 700;
+  transition: all 0.14s ease;
+  touch-action: manipulation;
+}
+
+.studio-numeral-btn:hover {
+  color: var(--text-primary);
+}
+
+.studio-numeral-btn.active {
+  background: #ffffff;
+  color: #181a1f;
+}
+
+@media (max-width: 960px) {
+  .studio-numeral-btn {
+    min-height: 34px;
+    min-width: 46px;
+  }
+}
+
+/* ==================== Studio Visual 34-Font Picker ==================== */
+.studio-font-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.studio-font-picker-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.studio-font-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.studio-font-picker-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.studio-font-search {
+  max-width: 100%;
+}
+
+.studio-font-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  max-height: 268px;
+  overflow-y: auto;
+  padding: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 460px) {
+  .studio-font-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.studio-font-option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  text-align: right;
+  min-width: 0;
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
+  touch-action: manipulation;
+}
+
+.studio-font-option:hover {
+  border-color: var(--glass-border-strong);
+  background: var(--bg-secondary-btn);
+}
+
+.studio-font-option.active {
+  border-color: var(--emerald-border);
+  background: rgba(52, 211, 153, 0.12);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.22) inset;
+}
+
+.studio-font-option-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.studio-font-option-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-font-option.active .studio-font-option-title {
+  color: var(--emerald);
+}
+
+.studio-font-option-id {
+  font-size: 0.64rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.studio-font-specimen {
+  font-size: 0.98rem;
+  line-height: 1.3;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-cloud-font-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--glass-border);
+}
+
+/* ==================== Studio Default Widget Font Cards ==================== */
+.studio-default-font-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg-base);
+  border: 1px solid var(--glass-border);
+  min-width: 0;
+}
+
+.studio-default-font-preview {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--glass-border);
+  color: #ffffff;
+  font-size: 0.92rem;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== Studio App Gallery Live Card Preview ==================== */
+.studio-gallery-preview-wrap {
+  min-width: 0;
+}
+
+.studio-gallery-preview-card {
+  border-radius: 16px;
+  border: 1px solid var(--glass-border-strong);
+  background: var(--bg-base);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+  transition: opacity 0.16s ease;
+}
+
+.studio-gallery-preview-card.is-hidden {
+  opacity: 0.78;
+}
+
+.studio-gallery-preview-stage {
+  position: relative;
+  overflow: hidden;
+}
+
+.studio-gallery-overlay-top {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  left: 8px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.studio-gallery-hidden-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(16, 18, 24, 0.72);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #e2e8f0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  z-index: 6;
+}
+
+.studio-gallery-preview-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  background: var(--bg-card);
+  border-top: 1px solid var(--glass-border);
+}
+
+.studio-gallery-preview-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-gallery-preview-en {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+

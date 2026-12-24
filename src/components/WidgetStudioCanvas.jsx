@@ -2,52 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image as ImageIcon } from 'lucide-react';
 import { DYNAMIC_ASPECT_OPTIONS } from '../lib/constants';
 import {
-  STUDIO_BUNDLED_FONTS,
   WALLPAPER_BACKDROPS,
   clamp01,
   clampRange,
+  formatNumeralPreview,
   getBindingPreviewValue,
   resolvePreviewTokens,
+  resolveVitrifyFont,
 } from '../lib/widgetStudioSchema';
-
-const loadedGoogleFonts = new Set();
-const loadedCloudFontFaces = new Map();
-
-function ensureGoogleFontLoaded(fontId) {
-  if (typeof document === 'undefined') return;
-  const entry = STUDIO_BUNDLED_FONTS.find((f) => f.id === fontId);
-  if (!entry || !entry.googleFamily || loadedGoogleFonts.has(entry.googleFamily)) return;
-  loadedGoogleFonts.add(entry.googleFamily);
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = `https://fonts.googleapis.com/css2?family=${entry.googleFamily}&display=swap`;
-  document.head.appendChild(link);
-}
-
-function getCloudFontFamilyName(url) {
-  let hash = 0;
-  for (let i = 0; i < url.length; i += 1) {
-    hash = (hash * 31 + url.charCodeAt(i)) | 0;
-  }
-  return `VitrifyCloudFont_${Math.abs(hash).toString(36)}`;
-}
-
-async function ensureCloudFontLoaded(url) {
-  if (typeof window === 'undefined' || typeof FontFace === 'undefined' || !url) return null;
-  const trimmed = url.trim();
-  if (!trimmed) return null;
-  if (loadedCloudFontFaces.has(trimmed)) return loadedCloudFontFaces.get(trimmed);
-  const familyName = getCloudFontFamilyName(trimmed);
-  try {
-    const face = new FontFace(familyName, `url(${JSON.stringify(trimmed)})`);
-    const loaded = await face.load();
-    document.fonts.add(loaded);
-    loadedCloudFontFaces.set(trimmed, familyName);
-    return familyName;
-  } catch {
-    return null;
-  }
-}
+import {
+  ensureCloudFontLoaded,
+  ensureVitrifyFontLoaded,
+  getLoadedCloudFontFamily,
+} from '../lib/vitrifyFontLoader';
 
 function hexToRgba(hex, alpha = 1) {
   if (!hex || typeof hex !== 'string') return `rgba(30, 34, 42, ${alpha})`;
@@ -509,6 +476,7 @@ export function WidgetStudioCanvas({
   interactive = true,
   compact = false,
   snapToGrid = false,
+  numeralSystem = 'latin',
   previewMetrics = {},
 }) {
   const widgetRef = useRef(null);
@@ -555,7 +523,7 @@ export function WidgetStudioCanvas({
     let active = true;
     layers.forEach((layer) => {
       if (layer?.type !== 'text') return;
-      if (layer.fontId) ensureGoogleFontLoaded(layer.fontId);
+      if (layer.fontId) ensureVitrifyFontLoaded(layer.fontId);
       if (layer.fontUrl) {
         ensureCloudFontLoaded(layer.fontUrl).then((loadedFamily) => {
           if (active && loadedFamily) setCloudFontTick((t) => t + 1);
@@ -728,12 +696,13 @@ export function WidgetStudioCanvas({
           if (!layer || layer.visible === false) return null;
           const isSelected = interactive && selectedLayerId === layer.id;
 
-          let resolvedFontFamily = STUDIO_BUNDLED_FONTS[0].cssFamily;
+          let resolvedFontFamily = resolveVitrifyFont('DEFAULT').cssFamily;
           if (layer.type === 'text') {
-            const bundled = STUDIO_BUNDLED_FONTS.find((f) => f.id === layer.fontId);
-            if (bundled) resolvedFontFamily = bundled.cssFamily;
-            if (layer.fontUrl && loadedCloudFontFaces.has(layer.fontUrl.trim())) {
-              resolvedFontFamily = `'${loadedCloudFontFaces.get(layer.fontUrl.trim())}', ${resolvedFontFamily}`;
+            const bundled = resolveVitrifyFont(layer.fontId);
+            resolvedFontFamily = bundled.cssFamily;
+            const cloudFamily = getLoadedCloudFontFamily(layer.fontUrl);
+            if (cloudFamily) {
+              resolvedFontFamily = `'${cloudFamily}', ${resolvedFontFamily}`;
             }
           }
 
@@ -742,6 +711,7 @@ export function WidgetStudioCanvas({
               ? getBindingPreviewValue(layer.binding, now, previewMetrics)
               : 0;
           const progressPct = Math.round(progressValue * 100);
+          const progressLabel = formatNumeralPreview(`${progressPct}%`, numeralSystem);
 
           return (
             <div
@@ -808,7 +778,7 @@ export function WidgetStudioCanvas({
                       WebkitBoxOrient: 'vertical',
                     }}
                   >
-                    {resolvePreviewTokens(layer.text, now, previewMetrics)}
+                    {resolvePreviewTokens(layer.text, now, previewMetrics, { numeralSystem })}
                   </span>
                 </div>
               )}
@@ -867,7 +837,7 @@ export function WidgetStudioCanvas({
                           dominantBaseline="central"
                           fontFamily="'Outfit', 'IBM Plex Sans Arabic', sans-serif"
                         >
-                          {progressPct}%
+                          {progressLabel}
                         </text>
                       )}
                     </svg>
@@ -918,7 +888,7 @@ export function WidgetStudioCanvas({
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {progressPct}%
+                      {progressLabel}
                     </span>
                   )}
                 </div>

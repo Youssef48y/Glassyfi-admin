@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Wand2,
   Plus,
@@ -37,6 +37,7 @@ import {
   Loader2,
   ChevronRight,
   FileUp,
+  LayoutGrid,
 } from 'lucide-react';
 import { supabase, triggerSilentSync } from '../lib/supabase';
 import {
@@ -57,8 +58,8 @@ import {
   PROGRESS_BINDINGS,
   SHAPE_KINDS,
   STARTER_TEMPLATES,
-  STUDIO_BUNDLED_FONTS,
   STUDIO_TOKEN_GROUPS,
+  VITRIFY_FONT_CATALOG,
   WALLPAPER_BACKDROPS,
   WEATHER_CONDITIONS,
   WEATHER_ICON_STYLES,
@@ -68,10 +69,14 @@ import {
   createDefaultLayer,
   createDefaultWidgetMeta,
   createLayerId,
+  isClockOrDigitTextLayer,
   normalizeEngineV2Layout,
+  normalizeFontId,
   parseImportedBlueprint,
+  resolveVitrifyFont,
   slugifyWidgetKey,
 } from '../lib/widgetStudioSchema';
+import { ensureVitrifyStudioFontsLoaded } from '../lib/vitrifyFontLoader';
 import { WidgetStudioCanvas } from './WidgetStudioCanvas';
 
 const QUICK_COLOR_SWATCHES = [
@@ -106,6 +111,10 @@ const LAYER_TYPE_ICONS = {
   shape: Square,
 };
 
+const ARABIC_FONT_OPTIONS = VITRIFY_FONT_CATALOG.filter(
+  (f) => f.group === 'default' || f.group === 'ar',
+);
+
 function getCategoryLabelAr(catId) {
   const found = DYNAMIC_WIDGET_CATEGORIES.find((c) => c.value === catId);
   return found ? found.labelAr : catId || 'مخصص';
@@ -122,8 +131,15 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
   const [inspectorTab, setInspectorTab] = useState('layers'); // 'layers' | 'props' | 'bg' | 'meta'
   const [backdropId, setBackdropId] = useState('aurora');
   const [snapToGrid, setSnapToGrid] = useState(false);
-  const [nudgeStep, setNudgeStep] = useState(0.02); // 0.01 fine or 0.02 / 0.05 fast
+  const [numeralSystem, setNumeralSystem] = useState('latin'); // 'latin' (123) | 'arabic_indic' (١٢٣)
+  const [nudgeStep, setNudgeStep] = useState(0.02); // 0.01 fine or 0.03 fast
   const [tokenGroupId, setTokenGroupId] = useState('time');
+
+  // Visual Font Picker & Default Widget Font state
+  const [fontCategoryFilter, setFontCategoryFilter] = useState('all'); // 'all' | 'ar' | 'en'
+  const [fontSearchQuery, setFontSearchQuery] = useState('');
+  const [defaultArabicFontId, setDefaultArabicFontId] = useState('ar_cairo');
+  const [defaultDigitFontId, setDefaultDigitFontId] = useState('en_outfit');
 
   // Async action states
   const [saving, setSaving] = useState(false);
@@ -141,10 +157,33 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
   const imageFileInputRef = useRef(null);
   const fontFileInputRef = useRef(null);
 
+  // Lazy-load all 34 Google Fonts ONLY when Widget Studio opens (keeps all other admin tabs instant)
+  useEffect(() => {
+    ensureVitrifyStudioFontsLoaded();
+  }, []);
+
   const selectedLayer = useMemo(
     () => layout.layers.find((l) => l.id === selectedLayerId) || null,
     [layout.layers, selectedLayerId],
   );
+
+  const filteredFonts = useMemo(() => {
+    const q = fontSearchQuery.trim().toLowerCase();
+    return VITRIFY_FONT_CATALOG.filter((font) => {
+      if (fontCategoryFilter === 'ar' && font.group !== 'ar' && font.group !== 'default') {
+        return false;
+      }
+      if (fontCategoryFilter === 'en' && font.group !== 'en' && font.group !== 'default') {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        font.labelAr.toLowerCase().includes(q) ||
+        font.labelEn.toLowerCase().includes(q) ||
+        font.id.toLowerCase().includes(q)
+      );
+    });
+  }, [fontCategoryFilter, fontSearchQuery]);
 
   const filteredSavedWidgets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -158,6 +197,11 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
     );
   }, [dynamicWidgets, searchQuery]);
 
+  function syncDefaultFontPickersFromLayout(nextLayout) {
+    setDefaultArabicFontId(normalizeFontId(nextLayout?.defaultArabicFontId || 'ar_cairo'));
+    setDefaultDigitFontId(normalizeFontId(nextLayout?.defaultDigitFontId || 'en_outfit'));
+  }
+
   function openNewBlankWidget() {
     const uniqueSuffix = Date.now().toString(36).slice(-4);
     const starterLayer = createDefaultLayer('text', {
@@ -167,7 +211,7 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
       w: 0.72,
       h: 0.42,
       text: '{{time_24}}',
-      fontId: 'outfit',
+      fontId: 'en_outfit',
       fontSize: 44,
       fontWeight: 800,
       align: 'center',
@@ -192,6 +236,7 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
       }),
     );
     setLayout(newLayout);
+    syncDefaultFontPickersFromLayout(newLayout);
     setSelectedLayerId(starterLayer.id);
     setInspectorTab('props');
     setMode('editor');
@@ -226,6 +271,7 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
       }),
     );
     setLayout(clonedLayout);
+    syncDefaultFontPickersFromLayout(clonedLayout);
     setSelectedLayerId(clonedLayout.layers[0]?.id || null);
     setInspectorTab('layers');
     setMode('editor');
@@ -254,6 +300,7 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
       }),
     );
     setLayout(normalized);
+    syncDefaultFontPickersFromLayout(normalized);
     setSelectedLayerId(normalized.layers[0]?.id || null);
     setInspectorTab('layers');
     setMode('editor');
@@ -279,6 +326,7 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
       }),
     );
     setLayout(normalized);
+    syncDefaultFontPickersFromLayout(normalized);
     setSelectedLayerId(normalized.layers[0]?.id || null);
     setInspectorTab('meta');
     setMode('editor');
@@ -287,13 +335,53 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
 
   // Layer mutation helpers
   function handleAddLayer(type) {
-    const newLayer = createDefaultLayer(type);
+    const overrides =
+      type === 'text'
+        ? { fontId: defaultDigitFontId || 'DEFAULT' }
+        : {};
+    const newLayer = createDefaultLayer(type, overrides);
     setLayout((prev) => ({
       ...prev,
       layers: [...prev.layers, newLayer],
     }));
     setSelectedLayerId(newLayer.id);
     setInspectorTab('props');
+  }
+
+  function handleApplyDefaultWidgetFont(scope) {
+    const arFont = normalizeFontId(defaultArabicFontId);
+    const digitFont = normalizeFontId(defaultDigitFontId);
+    const updatedCount = layout.layers.filter((layer) => {
+      if (layer.type !== 'text') return false;
+      const isDigit = isClockOrDigitTextLayer(layer);
+      if (scope === 'ar') return !isDigit;
+      if (scope === 'digit') return isDigit;
+      return true;
+    }).length;
+
+    setLayout((prev) => ({
+      ...prev,
+      defaultArabicFontId: arFont,
+      defaultDigitFontId: digitFont,
+      layers: prev.layers.map((layer) => {
+        if (layer.type !== 'text') return layer;
+        const isDigit = isClockOrDigitTextLayer(layer);
+        if (scope === 'ar' && !isDigit) return { ...layer, fontId: arFont };
+        if (scope === 'digit' && isDigit) return { ...layer, fontId: digitFont };
+        if (scope === 'all') return { ...layer, fontId: isDigit ? digitFont : arFont };
+        return layer;
+      }),
+    }));
+
+    if (scope === 'ar') {
+      const name = resolveVitrifyFont(arFont).labelAr;
+      notify(`تم تطبيق خط "${name}" على طبقات النصوص العربية (${updatedCount})`, 'success');
+    } else if (scope === 'digit') {
+      const name = resolveVitrifyFont(digitFont).labelAr;
+      notify(`تم تطبيق خط "${name}" على الساعات والأرقام (${updatedCount})`, 'success');
+    } else {
+      notify(`تم توحيد خطوط الودجيت على جميع الطبقات النصية (${updatedCount}) ✨`, 'success');
+    }
   }
 
   function handleUpdateLayer(layerId, patch) {
@@ -624,6 +712,7 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
       return;
     }
     setLayout(res.layout);
+    syncDefaultFontPickersFromLayout(res.layout);
     setMeta((prev) => ({
       ...prev,
       ...res.metaPatch,
@@ -1135,9 +1224,9 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
       <div className="studio-workspace">
         {/* LEFT / TOP PANE: Live Canvas + Backdrop Switcher + Touch Nudge Pad */}
         <section className="glass-panel studio-canvas-pane">
-          {/* Backdrop & Aspect quick bar */}
+          {/* Backdrop, Aspect & Live Numeral (123 / ١٢٣) quick bar */}
           <div className="studio-stage-controls">
-            <div className="studio-pill-strip" aria-label="حجم الويدجيت">
+            <div className="studio-pill-strip" aria-label="حجم الويدجيت ونظام الأرقام">
               {DYNAMIC_ASPECT_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
@@ -1148,6 +1237,28 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
                   {opt.value}
                 </button>
               ))}
+
+              <div
+                className="studio-numeral-toggle"
+                role="group"
+                aria-label="معاينة نظام الأرقام"
+                title="تبديل معاينة الأرقام فقط (لا يغيّر كود JSON)"
+              >
+                <button
+                  type="button"
+                  className={`studio-numeral-btn mono${numeralSystem === 'latin' ? ' active' : ''}`}
+                  onClick={() => setNumeralSystem('latin')}
+                >
+                  123
+                </button>
+                <button
+                  type="button"
+                  className={`studio-numeral-btn${numeralSystem === 'arabic_indic' ? ' active' : ''}`}
+                  onClick={() => setNumeralSystem('arabic_indic')}
+                >
+                  ١٢٣
+                </button>
+              </div>
             </div>
 
             <div className="studio-pill-strip" aria-label="خلفية المعاينة">
@@ -1186,6 +1297,7 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
             onUpdateLayer={handleUpdateLayer}
             interactive
             snapToGrid={snapToGrid}
+            numeralSystem={numeralSystem}
           />
 
           {/* Touch-Friendly D-Pad & Quick Size Nudge Bar */}
@@ -1570,73 +1682,154 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
                           </div>
                         </div>
 
-                        {/* Font selector & Cloud .ttf/.otf Upload */}
-                        <div className="form-grid cols-2">
-                          <div className="field">
-                            <label className="field-label">خط Vitrify المدمج</label>
-                            <select
-                              className="select"
-                              value={selectedLayer.fontId || 'DEFAULT'}
-                              onChange={(e) => handleUpdateLayer(selectedLayer.id, { fontId: e.target.value })}
-                            >
-                              {STUDIO_BUNDLED_FONTS.map((font) => (
-                                <option key={font.id} value={font.id}>
-                                  {font.labelAr}
-                                </option>
-                              ))}
-                            </select>
+                        {/* Categorized Visual Vitrify Font Picker (34 Real Google Fonts + Default) + Cloud .ttf/.otf Upload */}
+                        <div className="studio-subbox studio-font-picker">
+                          <div className="studio-font-picker-head">
+                            <div>
+                              <div className="field-label" style={{ marginBottom: 2 }}>
+                                خطوط Vitrify المدمجة (34 خطاً حيّاً)
+                              </div>
+                              <div className="studio-font-active-chip">
+                                <span
+                                  style={{
+                                    fontFamily: resolveVitrifyFont(selectedLayer.fontId).cssFamily,
+                                    fontWeight: 700,
+                                    color: '#fff',
+                                    fontSize: '0.86rem',
+                                  }}
+                                >
+                                  {resolveVitrifyFont(selectedLayer.fontId).labelAr}
+                                </span>
+                                <span className="mono" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                                  {resolveVitrifyFont(selectedLayer.fontId).id}
+                                </span>
+                              </div>
+                            </div>
+                            {selectedLayer.fontUrl && (
+                              <span className="badge badge-sky">الخط السحابي مفعّل</span>
+                            )}
                           </div>
 
-                          <div className="field">
-                            <label className="field-label">خط سحابي (.ttf / .otf)</label>
-                            <div className="btn-row" style={{ gap: 6 }}>
-                              <input
-                                ref={fontFileInputRef}
-                                type="file"
-                                accept=".ttf,.otf,font/ttf,font/otf"
-                                style={{ display: 'none' }}
-                                onChange={handleUploadLayerFont}
-                              />
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                style={{ flex: 1 }}
-                                disabled={uploadingFont}
-                                onClick={() => fontFileInputRef.current?.click()}
-                              >
-                                {uploadingFont ? (
-                                  <Loader2 size={14} className="spinner" />
-                                ) : (
-                                  <FileUp size={14} />
-                                )}
-                                {uploadingFont ? 'جاري الرفع...' : 'رفع خط'}
-                              </button>
-                              {selectedLayer.fontUrl && (
+                          {/* Category Pills + Quick Search */}
+                          <div className="studio-font-picker-controls">
+                            <div className="studio-pill-strip" role="tablist" aria-label="تصنيف الخطوط">
+                              {[
+                                { id: 'all', label: `الكل (${VITRIFY_FONT_CATALOG.length})` },
+                                { id: 'ar', label: 'عربي (17)' },
+                                { id: 'en', label: 'أرقام وإنجليزي (17)' },
+                              ].map((tab) => (
                                 <button
+                                  key={tab.id}
                                   type="button"
-                                  className="btn btn-danger btn-sm btn-icon"
-                                  title="إزالة الخط السحابي"
-                                  onClick={() => handleUpdateLayer(selectedLayer.id, { fontUrl: '' })}
+                                  role="tab"
+                                  aria-selected={fontCategoryFilter === tab.id}
+                                  className={`studio-mini-pill${fontCategoryFilter === tab.id ? ' active' : ''}`}
+                                  onClick={() => setFontCategoryFilter(tab.id)}
                                 >
-                                  <X size={14} />
+                                  {tab.label}
                                 </button>
-                              )}
+                              ))}
+                            </div>
+
+                            <div className="search-wrap studio-font-search">
+                              <Search size={13} className="search-icon" />
+                              <input
+                                type="search"
+                                className="input"
+                                style={{ paddingTop: 6, paddingBottom: 6, fontSize: '0.78rem' }}
+                                placeholder="ابحث عن خط (Cairo, Orbitron...)"
+                                value={fontSearchQuery}
+                                onChange={(e) => setFontSearchQuery(e.target.value)}
+                              />
                             </div>
                           </div>
-                        </div>
 
-                        {selectedLayer.fontUrl && (
-                          <div className="field">
-                            <label className="field-label">رابط الخط السحابي (fontUrl)</label>
-                            <input
-                              type="url"
-                              dir="ltr"
-                              className="input mono"
-                              value={selectedLayer.fontUrl}
-                              onChange={(e) => handleUpdateLayer(selectedLayer.id, { fontUrl: e.target.value })}
-                            />
+                          {/* Scrollable Real-Typeface Font Grid */}
+                          <div className="studio-font-grid" role="listbox" aria-label="قائمة خطوط Vitrify">
+                            {filteredFonts.map((font) => {
+                              const currentCanonicalId = normalizeFontId(selectedLayer.fontId);
+                              const isSelected = currentCanonicalId === font.id && !selectedLayer.fontUrl;
+                              return (
+                                <button
+                                  key={font.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  className={`studio-font-option${isSelected ? ' active' : ''}`}
+                                  onClick={() =>
+                                    handleUpdateLayer(selectedLayer.id, {
+                                      fontId: font.id,
+                                      fontUrl: '',
+                                    })
+                                  }
+                                >
+                                  <div className="studio-font-option-meta">
+                                    <span className="studio-font-option-title">{font.labelAr}</span>
+                                    <span className="mono studio-font-option-id">{font.id}</span>
+                                  </div>
+                                  <div
+                                    className="studio-font-specimen"
+                                    dir={font.group === 'en' ? 'ltr' : 'rtl'}
+                                    style={{
+                                      fontFamily: font.cssFamily,
+                                      fontWeight: font.singleWeight ? 400 : 700,
+                                    }}
+                                  >
+                                    {font.sampleText}
+                                  </div>
+                                </button>
+                              );
+                            })}
                           </div>
-                        )}
+
+                          {/* Custom Cloud .ttf / .otf Upload */}
+                          <div className="studio-cloud-font-bar">
+                            <input
+                              ref={fontFileInputRef}
+                              type="file"
+                              accept=".ttf,.otf,font/ttf,font/otf"
+                              style={{ display: 'none' }}
+                              onChange={handleUploadLayerFont}
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ flex: 1 }}
+                              disabled={uploadingFont}
+                              onClick={() => fontFileInputRef.current?.click()}
+                            >
+                              {uploadingFont ? (
+                                <Loader2 size={14} className="spinner" />
+                              ) : (
+                                <FileUp size={14} />
+                              )}
+                              {uploadingFont ? 'جاري رفع الخط...' : 'رفع خط مخصص (.ttf / .otf)'}
+                            </button>
+                            {selectedLayer.fontUrl && (
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm btn-icon"
+                                title="إزالة الخط السحابي والعودة للخط المدمج"
+                                onClick={() => handleUpdateLayer(selectedLayer.id, { fontUrl: '' })}
+                              >
+                                <X size={14} />
+                              </button>
+                            )}
+                          </div>
+
+                          {selectedLayer.fontUrl && (
+                            <div className="field" style={{ marginTop: 8 }}>
+                              <label className="field-label">رابط الخط السحابي (fontUrl — يتجاوز الخط المدمج)</label>
+                              <input
+                                type="url"
+                                dir="ltr"
+                                className="input mono"
+                                value={selectedLayer.fontUrl}
+                                onChange={(e) => handleUpdateLayer(selectedLayer.id, { fontUrl: e.target.value })}
+                              />
+                            </div>
+                          )}
+                        </div>
 
                         <div className="form-grid cols-2">
                           <div className="field">
@@ -2426,10 +2619,11 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
             )}
 
             {/* ============================================================ */}
-            {/* TAB 4: WIDGET METADATA & SAFE PUBLISH SETTINGS               */}
+            {/* TAB 4: WIDGET METADATA, DEFAULT FONTS & APP GALLERY PREVIEW  */}
             {/* ============================================================ */}
             {inspectorTab === 'meta' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {/* 1. Core Identity */}
                 <div className="form-grid cols-2">
                   <div className="field">
                     <label className="field-label">الاسم بالعربية *</label>
@@ -2487,23 +2681,6 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
                   </div>
 
                   <div className="field">
-                    <label className="field-label">التصنيف (Category)</label>
-                    <select
-                      className="select"
-                      value={meta.category}
-                      onChange={(e) => setMeta((prev) => ({ ...prev, category: e.target.value }))}
-                    >
-                      {DYNAMIC_WIDGET_CATEGORIES.map((cat) => (
-                        <option key={cat.value} value={cat.value}>
-                          {cat.labelAr} ({cat.labelEn})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="form-grid cols-2">
-                  <div className="field">
                     <label className="field-label">الأبعاد (Grid Aspect)</label>
                     <select
                       className="select"
@@ -2517,28 +2694,251 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
                       ))}
                     </select>
                   </div>
+                </div>
 
-                  <div className="field">
-                    <label className="field-label">الترتيب في المعرض (sort_order)</label>
-                    <input
-                      type="number"
-                      className="input mono"
-                      value={meta.sort_order}
-                      onChange={(e) =>
-                        setMeta((prev) => ({ ...prev, sort_order: Number(e.target.value) || 0 }))
-                      }
-                    />
+                {/* 2. Default Widget Fonts Quick Selector */}
+                <div className="studio-subbox">
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      marginBottom: 10,
+                    }}
+                  >
+                    <div className="field-label" style={{ marginBottom: 0 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Type size={14} />
+                        الخط الافتراضي للودجيت (تطبيق بضغطة واحدة)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleApplyDefaultWidgetFont('all')}
+                    >
+                      تطبيق على الكل
+                    </button>
+                  </div>
+
+                  <div className="form-grid cols-2">
+                    {/* Arabic Text Default Font */}
+                    <div className="studio-default-font-card">
+                      <label className="field-label" style={{ marginBottom: 4 }}>
+                        خط النصوص العربية
+                      </label>
+                      <select
+                        className="select"
+                        value={defaultArabicFontId}
+                        onChange={(e) => setDefaultArabicFontId(e.target.value)}
+                      >
+                        {ARABIC_FONT_OPTIONS.map((font) => (
+                          <option key={font.id} value={font.id}>
+                            {font.labelAr} ({font.labelEn})
+                          </option>
+                        ))}
+                      </select>
+                      <div
+                        className="studio-default-font-preview"
+                        style={{
+                          fontFamily: resolveVitrifyFont(defaultArabicFontId).cssFamily,
+                          fontWeight: resolveVitrifyFont(defaultArabicFontId).singleWeight ? 400 : 700,
+                        }}
+                      >
+                        الخميس ١٢:٣٠ — فيتريفاي
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: '100%' }}
+                        onClick={() => handleApplyDefaultWidgetFont('ar')}
+                      >
+                        تطبيق على النصوص العربية
+                      </button>
+                    </div>
+
+                    {/* Clock / Digit Display Default Font */}
+                    <div className="studio-default-font-card">
+                      <label className="field-label" style={{ marginBottom: 4 }}>
+                        خط الساعات والأرقام
+                      </label>
+                      <select
+                        className="select"
+                        value={defaultDigitFontId}
+                        onChange={(e) => setDefaultDigitFontId(e.target.value)}
+                      >
+                        {VITRIFY_FONT_CATALOG.map((font) => (
+                          <option key={font.id} value={font.id}>
+                            {font.group === 'ar' ? 'عربي: ' : font.group === 'en' ? 'EN: ' : ''}
+                            {font.labelAr}
+                          </option>
+                        ))}
+                      </select>
+                      <div
+                        className="studio-default-font-preview"
+                        dir={resolveVitrifyFont(defaultDigitFontId).group === 'en' ? 'ltr' : 'rtl'}
+                        style={{
+                          fontFamily: resolveVitrifyFont(defaultDigitFontId).cssFamily,
+                          fontWeight: resolveVitrifyFont(defaultDigitFontId).singleWeight ? 400 : 700,
+                        }}
+                      >
+                        {numeralSystem === 'arabic_indic' ? '١٢:٣٠ • ٢٤° • ٨٤%' : '12:30 • 24° • 84%'}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: '100%' }}
+                        onClick={() => handleApplyDefaultWidgetFont('digit')}
+                      >
+                        تطبيق على الساعات والأرقام
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                {/* Rollout & Version Safety Gate */}
+                {/* 3. App Gallery Appearance & Live Gallery Card Preview */}
                 <div className="studio-subbox">
-                  <div className="field-label" style={{ marginBottom: 8 }}>
-                    بوابة الأمان والإصدار (حماية مستخدمي v3.1.1 الحاليين)
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      marginBottom: 12,
+                    }}
+                  >
+                    <div className="field-label" style={{ marginBottom: 0 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <LayoutGrid size={14} />
+                        الظهور في معرض التطبيق (App Gallery)
+                      </span>
+                    </div>
+                    <span className="badge badge-neutral">تحديث فوري للمعاينة</span>
                   </div>
-                  <div className="form-grid cols-2">
+
+                  {/* Live Miniature Gallery Card Preview */}
+                  <div className="studio-gallery-preview-wrap">
+                    <div className="field-label" style={{ marginBottom: 6 }}>
+                      <span>معاينة بطاقة المعرض (كما ستظهر للمستخدم)</span>
+                      <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                        #{meta.sort_order ?? 100}
+                      </span>
+                    </div>
+
+                    <div
+                      className={`studio-gallery-preview-card${meta.is_visible ? '' : ' is-hidden'}`}
+                    >
+                      <div className="studio-gallery-preview-stage">
+                        <WidgetStudioCanvas
+                          layout={layout}
+                          aspectRatio={meta.aspect_ratio}
+                          backdropId={backdropId}
+                          interactive={false}
+                          compact
+                          numeralSystem={numeralSystem}
+                        />
+                        <div className="studio-gallery-overlay-top">
+                          <div className="badge-row">
+                            <span className="badge badge-neutral mono">{meta.aspect_ratio}</span>
+                            {meta.is_pro ? (
+                              <span className="badge badge-amber">
+                                <Crown size={11} /> PRO
+                              </span>
+                            ) : (
+                              <span className="badge badge-emerald">مجاني</span>
+                            )}
+                            {meta.is_new && <span className="badge badge-sky">جديد</span>}
+                          </div>
+                        </div>
+                        {!meta.is_visible && (
+                          <div className="studio-gallery-hidden-veil">
+                            <EyeOff size={15} />
+                            <span>مخفي عن المعرض</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="studio-gallery-preview-foot">
+                        <div style={{ minWidth: 0 }}>
+                          <div className="studio-gallery-preview-title">
+                            {meta.title_ar || 'ويدجيت بدون اسم'}
+                          </div>
+                          {meta.title_en && (
+                            <div className="studio-gallery-preview-en" dir="ltr">
+                              {meta.title_en}
+                            </div>
+                          )}
+                        </div>
+                        <span className="badge badge-white">{getCategoryLabelAr(meta.category)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Category & Sort Order */}
+                  <div className="form-grid cols-2" style={{ marginTop: 12 }}>
                     <div className="field">
-                      <label className="field-label">الجمهور المستهدف (target_audience)</label>
+                      <label className="field-label">القسم في المعرض (Category)</label>
+                      <select
+                        className="select"
+                        value={meta.category}
+                        onChange={(e) => setMeta((prev) => ({ ...prev, category: e.target.value }))}
+                      >
+                        {DYNAMIC_WIDGET_CATEGORIES.map((cat) => (
+                          <option key={cat.value} value={cat.value}>
+                            {cat.labelAr} ({cat.labelEn})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label className="field-label">ترتيب الظهور في المعرض (sort_order)</label>
+                      <input
+                        type="number"
+                        className="input mono"
+                        value={meta.sort_order}
+                        onChange={(e) =>
+                          setMeta((prev) => ({ ...prev, sort_order: Number(e.target.value) || 0 }))
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {/* Access & Visibility Quick Toggles */}
+                  <div className="studio-quick-toggles" style={{ marginTop: 12 }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${meta.is_visible ? 'btn-emerald' : 'btn-secondary'}`}
+                      onClick={() => setMeta((prev) => ({ ...prev, is_visible: !prev.is_visible }))}
+                    >
+                      {meta.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
+                      {meta.is_visible ? 'نشط في المعرض' : 'مخفي'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${meta.is_pro ? 'btn-amber' : 'btn-secondary'}`}
+                      onClick={() => setMeta((prev) => ({ ...prev, is_pro: !prev.is_pro }))}
+                    >
+                      <Crown size={14} />
+                      {meta.is_pro ? 'حصري Pro' : 'مجاني'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${meta.is_new ? 'btn-sky' : 'btn-secondary'}`}
+                      onClick={() => setMeta((prev) => ({ ...prev, is_new: !prev.is_new }))}
+                    >
+                      <Sparkles size={14} />
+                      {meta.is_new ? 'شارة جديد' : 'بدون جديد'}
+                    </button>
+                  </div>
+
+                  {/* Rollout Audience & Minimum App Version */}
+                  <div className="form-grid cols-2" style={{ marginTop: 12 }}>
+                    <div className="field">
+                      <label className="field-label">جمهور الإطلاق (target_audience)</label>
                       <select
                         className="select"
                         value={meta.target_audience}
@@ -2569,40 +2969,12 @@ export function WidgetStudioTab({ dynamicWidgets = [], onRefresh, notify }) {
                       />
                     </div>
                   </div>
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 8 }}>
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 8, marginBottom: 0 }}>
                     النسخة الحية الحالية هي <strong>v3.1.1 (vCode 10)</strong>. إبقاء{' '}
                     <span className="mono">min_version_code = 11</span> و{' '}
                     <span className="mono">target_audience = dev</span> يضمن ظهور الويدجيت على جهازك فقط حتى
                     إصدار v3.2.0.
                   </p>
-                </div>
-
-                {/* Visibility & Badges */}
-                <div className="studio-quick-toggles">
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${meta.is_visible ? 'btn-emerald' : 'btn-secondary'}`}
-                    onClick={() => setMeta((prev) => ({ ...prev, is_visible: !prev.is_visible }))}
-                  >
-                    {meta.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
-                    {meta.is_visible ? 'ظاهر في التطبيق' : 'مخفي'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${meta.is_pro ? 'btn-amber' : 'btn-secondary'}`}
-                    onClick={() => setMeta((prev) => ({ ...prev, is_pro: !prev.is_pro }))}
-                  >
-                    <Crown size={14} />
-                    {meta.is_pro ? 'حصري Pro' : 'مجاني'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${meta.is_new ? 'btn-sky' : 'btn-secondary'}`}
-                    onClick={() => setMeta((prev) => ({ ...prev, is_new: !prev.is_new }))}
-                  >
-                    <Sparkles size={14} />
-                    {meta.is_new ? 'شارة جديد مفعّلة' : 'بدون شارة جديد'}
-                  </button>
                 </div>
               </div>
             )}

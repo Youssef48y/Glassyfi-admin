@@ -138,26 +138,382 @@ export const WALLPAPER_BACKDROPS = [
   },
 ];
 
-export const STUDIO_BUNDLED_FONTS = [
-  { id: 'DEFAULT', labelAr: 'الخط الافتراضي (IBM Plex)', labelEn: 'Default', cssFamily: "'IBM Plex Sans Arabic', sans-serif", googleFamily: null },
-  { id: 'cairo_bold', labelAr: 'القاهرة (Cairo)', labelEn: 'Cairo', cssFamily: "'Cairo', 'IBM Plex Sans Arabic', sans-serif", googleFamily: 'Cairo:wght@400;600;700;800' },
-  { id: 'amiri_bold', labelAr: 'أميري (نسخ تراثي)', labelEn: 'Amiri', cssFamily: "'Amiri', serif", googleFamily: 'Amiri:wght@400;700' },
-  { id: 'reem_kufi', labelAr: 'ريم كوفي (كوفي هندسي)', labelEn: 'Reem Kufi', cssFamily: "'Reem Kufi', 'IBM Plex Sans Arabic', sans-serif", googleFamily: 'Reem+Kufi:wght@400;600;700' },
-  { id: 'alexandria_bold', labelAr: 'الإسكندرية (Alexandria)', labelEn: 'Alexandria', cssFamily: "'Alexandria', 'IBM Plex Sans Arabic', sans-serif", googleFamily: 'Alexandria:wght@400;600;700;800' },
-  { id: 'el_messiri_bold', labelAr: 'المسيري (El Messiri)', labelEn: 'El Messiri', cssFamily: "'El Messiri', 'IBM Plex Sans Arabic', sans-serif", googleFamily: 'El+Messiri:wght@400;600;700' },
-  { id: 'tajawal_bold', labelAr: 'تجوال (Tajawal)', labelEn: 'Tajawal', cssFamily: "'Tajawal', 'IBM Plex Sans Arabic', sans-serif", googleFamily: 'Tajawal:wght@400;500;700;800' },
-  { id: 'marhey_bold', labelAr: 'مرحي (Marhey)', labelEn: 'Marhey', cssFamily: "'Marhey', 'IBM Plex Sans Arabic', sans-serif", googleFamily: 'Marhey:wght@400;600;700' },
-  { id: 'bebas_neue', labelAr: 'Bebas Neue (أرقام طويلة)', labelEn: 'Bebas Neue', cssFamily: "'Bebas Neue', sans-serif", googleFamily: 'Bebas+Neue' },
-  { id: 'orbitron', labelAr: 'Orbitron (رقمي تقني)', labelEn: 'Orbitron', cssFamily: "'Orbitron', sans-serif", googleFamily: 'Orbitron:wght@500;700;800' },
-  { id: 'cinzel', labelAr: 'Cinzel (كلاسيك فاخر)', labelEn: 'Cinzel', cssFamily: "'Cinzel', serif", googleFamily: 'Cinzel:wght@500;700' },
-  { id: 'space_grotesk', labelAr: 'Space Grotesk (عصري)', labelEn: 'Space Grotesk', cssFamily: "'Space Grotesk', sans-serif", googleFamily: 'Space+Grotesk:wght@400;600;700' },
-  { id: 'syne', labelAr: 'Syne (جريء)', labelEn: 'Syne', cssFamily: "'Syne', sans-serif", googleFamily: 'Syne:wght@600;700;800' },
-  { id: 'unbounded', labelAr: 'Unbounded (عريض)', labelEn: 'Unbounded', cssFamily: "'Unbounded', sans-serif", googleFamily: 'Unbounded:wght@500;700' },
-  { id: 'doto', labelAr: 'Doto (نقطي Matrix)', labelEn: 'Doto', cssFamily: "'Doto', 'JetBrains Mono', monospace", googleFamily: 'Doto:wght@600;800' },
-  { id: 'instrument_serif', labelAr: 'Instrument Serif (تحريري)', labelEn: 'Instrument Serif', cssFamily: "'Instrument Serif', serif", googleFamily: 'Instrument+Serif' },
-  { id: 'abril_fatface', labelAr: 'Abril Fatface (عرض فاخر)', labelEn: 'Abril Fatface', cssFamily: "'Abril Fatface', serif", googleFamily: 'Abril+Fatface' },
-  { id: 'outfit', labelAr: 'Outfit (نظيف)', labelEn: 'Outfit', cssFamily: "'Outfit', sans-serif", googleFamily: 'Outfit:wght@400;600;700;800' },
+/**
+ * Canonical Vitrify Built-in Font Catalog — matches Android ClockDigitFontCatalog.kt exact IDs.
+ * 1 Default + 17 Arabic Google Fonts + 17 English/Clock Digit Display Google Fonts = 35 entries.
+ * Single-weight display fonts deliberately omit :wght@... to avoid Google Fonts CSS2 HTTP 400.
+ */
+export const VITRIFY_FONT_CATALOG = [
+  // Default
+  {
+    id: 'DEFAULT',
+    group: 'default',
+    labelAr: 'الخط الافتراضي للتطبيق',
+    labelEn: 'App Default',
+    sampleText: '12:30 — فيتريفاي',
+    cssFamily: "'IBM Plex Sans Arabic', -apple-system, BlinkMacSystemFont, sans-serif",
+    googleFamily: null,
+  },
+
+  // 17 Arabic Fonts (exact Android IDs)
+  {
+    id: 'ar_cairo',
+    group: 'ar',
+    labelAr: 'القاهرة',
+    labelEn: 'Cairo',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Cairo', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Cairo:wght@400;600;700;800',
+  },
+  {
+    id: 'ar_alexandria',
+    group: 'ar',
+    labelAr: 'الإسكندرية',
+    labelEn: 'Alexandria',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Alexandria', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Alexandria:wght@400;600;700;800',
+  },
+  {
+    id: 'ar_almarai',
+    group: 'ar',
+    labelAr: 'المراعي',
+    labelEn: 'Almarai',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Almarai', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Almarai:wght@400;700;800',
+  },
+  {
+    id: 'ar_amiri',
+    group: 'ar',
+    labelAr: 'أميري (نسخ تراثي)',
+    labelEn: 'Amiri',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Amiri', serif",
+    googleFamily: 'Amiri:wght@400;700',
+  },
+  {
+    id: 'ar_aref_ruqaa',
+    group: 'ar',
+    labelAr: 'عارف رقعة',
+    labelEn: 'Aref Ruqaa',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Aref Ruqaa', serif",
+    googleFamily: 'Aref+Ruqaa:wght@400;700',
+  },
+  {
+    id: 'ar_reem_kufi',
+    group: 'ar',
+    labelAr: 'ريم كوفي',
+    labelEn: 'Reem Kufi',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Reem Kufi', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Reem+Kufi:wght@400;600;700',
+  },
+  {
+    id: 'ar_noto_kufi',
+    group: 'ar',
+    labelAr: 'نوتو كوفي',
+    labelEn: 'Noto Kufi Arabic',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Noto Kufi Arabic', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Noto+Kufi+Arabic:wght@400;600;700;800',
+  },
+  {
+    id: 'ar_lalezar',
+    group: 'ar',
+    labelAr: 'لاليزار (عريض فني)',
+    labelEn: 'Lalezar',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Lalezar', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Lalezar',
+    singleWeight: true,
+  },
+  {
+    id: 'ar_rakkas',
+    group: 'ar',
+    labelAr: 'رقاص (عربي كلاسيك)',
+    labelEn: 'Rakkas',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Rakkas', serif",
+    googleFamily: 'Rakkas',
+    singleWeight: true,
+  },
+  {
+    id: 'ar_el_messiri',
+    group: 'ar',
+    labelAr: 'المسيري',
+    labelEn: 'El Messiri',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'El Messiri', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'El+Messiri:wght@400;600;700',
+  },
+  {
+    id: 'ar_marhey',
+    group: 'ar',
+    labelAr: 'مرحي',
+    labelEn: 'Marhey',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Marhey', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Marhey:wght@400;600;700',
+  },
+  {
+    id: 'ar_baloo',
+    group: 'ar',
+    labelAr: 'بالو بهيجان',
+    labelEn: 'Baloo Bhaijaan 2',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Baloo Bhaijaan 2', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Baloo+Bhaijaan+2:wght@400;600;700;800',
+  },
+  {
+    id: 'ar_kufam',
+    group: 'ar',
+    labelAr: 'كوفام',
+    labelEn: 'Kufam',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Kufam', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Kufam:wght@400;600;700;800',
+  },
+  {
+    id: 'ar_vazirmatn',
+    group: 'ar',
+    labelAr: 'وزير متن',
+    labelEn: 'Vazirmatn',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Vazirmatn', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Vazirmatn:wght@400;600;700;800',
+  },
+  {
+    id: 'ar_ibm_plex',
+    group: 'ar',
+    labelAr: 'آي بي إم بليكس',
+    labelEn: 'IBM Plex Sans Arabic',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'IBM+Plex+Sans+Arabic:wght@400;500;600;700',
+    preloadedInIndex: true,
+  },
+  {
+    id: 'ar_jomhuria',
+    group: 'ar',
+    labelAr: 'الجمهورية (طويل جريء)',
+    labelEn: 'Jomhuria',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Jomhuria', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Jomhuria',
+    singleWeight: true,
+  },
+  {
+    id: 'ar_harmattan',
+    group: 'ar',
+    labelAr: 'هارماتان',
+    labelEn: 'Harmattan',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'Harmattan', 'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: 'Harmattan:wght@400;600;700',
+  },
+
+  // 17 English / Clock Digit Display Fonts (exact Android IDs)
+  {
+    id: 'en_bebas_neue',
+    group: 'en',
+    labelAr: 'Bebas Neue (أرقام طويلة)',
+    labelEn: 'Bebas Neue',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Bebas Neue', sans-serif",
+    googleFamily: 'Bebas+Neue',
+    singleWeight: true,
+  },
+  {
+    id: 'en_anton',
+    group: 'en',
+    labelAr: 'Anton (عريض قوي)',
+    labelEn: 'Anton',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Anton', sans-serif",
+    googleFamily: 'Anton',
+    singleWeight: true,
+  },
+  {
+    id: 'en_unbounded',
+    group: 'en',
+    labelAr: 'Unbounded (عصري عريض)',
+    labelEn: 'Unbounded',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Unbounded', sans-serif",
+    googleFamily: 'Unbounded:wght@400;600;700;800',
+  },
+  {
+    id: 'en_syne',
+    group: 'en',
+    labelAr: 'Syne (جريء فني)',
+    labelEn: 'Syne',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Syne', sans-serif",
+    googleFamily: 'Syne:wght@400;600;700;800',
+  },
+  {
+    id: 'en_orbitron',
+    group: 'en',
+    labelAr: 'Orbitron (رقمي تقني)',
+    labelEn: 'Orbitron',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Orbitron', sans-serif",
+    googleFamily: 'Orbitron:wght@400;600;700;800',
+  },
+  {
+    id: 'en_doto',
+    group: 'en',
+    labelAr: 'Doto (نقطي Matrix)',
+    labelEn: 'Doto',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Doto', 'JetBrains Mono', monospace",
+    googleFamily: 'Doto:wght@400;600;700;800',
+  },
+  {
+    id: 'en_silkscreen',
+    group: 'en',
+    labelAr: 'Silkscreen (بيكسل)',
+    labelEn: 'Silkscreen',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Silkscreen', monospace",
+    googleFamily: 'Silkscreen:wght@400;700',
+  },
+  {
+    id: 'en_instrument_serif',
+    group: 'en',
+    labelAr: 'Instrument Serif (تحريري)',
+    labelEn: 'Instrument Serif',
+    sampleText: '12:30 • Vitrify',
+    cssFamily: "'Instrument Serif', serif",
+    googleFamily: 'Instrument+Serif',
+    singleWeight: true,
+  },
+  {
+    id: 'en_space_grotesk',
+    group: 'en',
+    labelAr: 'Space Grotesk (هندسي)',
+    labelEn: 'Space Grotesk',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Space Grotesk', sans-serif",
+    googleFamily: 'Space+Grotesk:wght@400;600;700',
+  },
+  {
+    id: 'en_outfit',
+    group: 'en',
+    labelAr: 'Outfit (نظيف حديث)',
+    labelEn: 'Outfit',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Outfit', sans-serif",
+    googleFamily: 'Outfit:wght@400;600;700;800',
+  },
+  {
+    id: 'en_cinzel',
+    group: 'en',
+    labelAr: 'Cinzel (كلاسيك فاخر)',
+    labelEn: 'Cinzel',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Cinzel', serif",
+    googleFamily: 'Cinzel:wght@400;600;700;800',
+  },
+  {
+    id: 'en_abril_fatface',
+    group: 'en',
+    labelAr: 'Abril Fatface (عرض فاخر)',
+    labelEn: 'Abril Fatface',
+    sampleText: '12:30 • Vitrify',
+    cssFamily: "'Abril Fatface', serif",
+    googleFamily: 'Abril+Fatface',
+    singleWeight: true,
+  },
+  {
+    id: 'en_audiowide',
+    group: 'en',
+    labelAr: 'Audiowide (مستقبلي)',
+    labelEn: 'Audiowide',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Audiowide', sans-serif",
+    googleFamily: 'Audiowide',
+    singleWeight: true,
+  },
+  {
+    id: 'en_chakra_petch',
+    group: 'en',
+    labelAr: 'Chakra Petch (رياضي حاد)',
+    labelEn: 'Chakra Petch',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Chakra Petch', sans-serif",
+    googleFamily: 'Chakra+Petch:wght@400;600;700',
+  },
+  {
+    id: 'en_righteous',
+    group: 'en',
+    labelAr: 'Righteous (مستدير عصري)',
+    labelEn: 'Righteous',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Righteous', sans-serif",
+    googleFamily: 'Righteous',
+    singleWeight: true,
+  },
+  {
+    id: 'en_black_ops',
+    group: 'en',
+    labelAr: 'Black Ops One (عسكري)',
+    labelEn: 'Black Ops One',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Black Ops One', sans-serif",
+    googleFamily: 'Black+Ops+One',
+    singleWeight: true,
+  },
+  {
+    id: 'en_bungee_inline',
+    group: 'en',
+    labelAr: 'Bungee Inline (مخطط فني)',
+    labelEn: 'Bungee Inline',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'Bungee Inline', sans-serif",
+    googleFamily: 'Bungee+Inline',
+    singleWeight: true,
+  },
 ];
+
+// Backward-compatible alias for any callers importing STUDIO_BUNDLED_FONTS
+export const STUDIO_BUNDLED_FONTS = VITRIFY_FONT_CATALOG;
+
+export const LEGACY_FONT_ID_MAP = {
+  cairo_bold: 'ar_cairo',
+  alexandria_bold: 'ar_alexandria',
+  amiri_bold: 'ar_amiri',
+  reem_kufi: 'ar_reem_kufi',
+  el_messiri_bold: 'ar_el_messiri',
+  tajawal_bold: 'ar_almarai',
+  marhey_bold: 'ar_marhey',
+  bebas_neue: 'en_bebas_neue',
+  orbitron: 'en_orbitron',
+  cinzel: 'en_cinzel',
+  space_grotesk: 'en_space_grotesk',
+  syne: 'en_syne',
+  unbounded: 'en_unbounded',
+  doto: 'en_doto',
+  instrument_serif: 'en_instrument_serif',
+  abril_fatface: 'en_abril_fatface',
+  outfit: 'en_outfit',
+};
+
+export function normalizeFontId(fontId) {
+  if (!fontId || typeof fontId !== 'string') return 'DEFAULT';
+  const trimmed = fontId.trim();
+  if (!trimmed) return 'DEFAULT';
+  if (VITRIFY_FONT_CATALOG.some((f) => f.id === trimmed)) return trimmed;
+  if (LEGACY_FONT_ID_MAP[trimmed]) return LEGACY_FONT_ID_MAP[trimmed];
+  return 'DEFAULT';
+}
+
+export function resolveVitrifyFont(fontId) {
+  const canonicalId = normalizeFontId(fontId);
+  return VITRIFY_FONT_CATALOG.find((f) => f.id === canonicalId) || VITRIFY_FONT_CATALOG[0];
+}
 
 export const STUDIO_TOKEN_GROUPS = [
   {
@@ -364,11 +720,67 @@ export function getBindingPreviewValue(binding, now = new Date(), customMetrics 
   return found ? found.defaultPreview : 0.72;
 }
 
+const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+
+/**
+ * Converts ASCII digits 0-9 into Arabic-Indic digits ٠١٢٣٤٥٦٧٨٩ for live preview rendering.
+ */
+export function toArabicIndicDigits(value) {
+  return String(value ?? '').replace(/[0-9]/g, (d) => ARABIC_INDIC_DIGITS[Number(d)]);
+}
+
+/**
+ * Converts Arabic-Indic digits ٠-٩ back to Latin 0-9 (useful when Intl Hijri emits Arabic-Indic while 123 mode is active).
+ */
+export function toLatinDigits(value) {
+  return String(value ?? '').replace(/[٠-٩]/g, (ch) => String(ch.charCodeAt(0) - 0x0660));
+}
+
+export function formatNumeralPreview(value, numeralSystem = 'latin') {
+  const str = String(value ?? '');
+  return numeralSystem === 'arabic_indic' ? toArabicIndicDigits(str) : toLatinDigits(str);
+}
+
+const CLOCK_OR_DIGIT_TOKEN_RE =
+  /\{\{\s*(time_24|time_12|hour|minute|seconds|ampm|temp|temp_num|high_low|humidity|next_prayer_countdown|battery_pct|battery_num|storage_pct|storage_free|day_progress_pct|year_progress_pct|day_num|year)\s*\}\}/i;
+
+const ARABIC_SCRIPT_RE = /[\u0600-\u06FF]/;
+const ARABIC_TOKEN_RE =
+  /\{\{\s*(day_ar|month_ar|date_ar|hijri_date|hijri_day|hijri_month|hijri_year|weather_cond_ar|city|next_prayer_ar|ampm_ar|daily_quote|daily_ayah|days_left_year)\s*\}\}/i;
+
+/**
+ * Classifies whether a text layer is primarily a Clock / Numeric Display layer vs an Arabic Text layer.
+ * Used by the 1-tap "الخط الافتراضي للودجيت" applicator in Widget Studio Settings.
+ */
+export function isClockOrDigitTextLayer(layer) {
+  if (!layer || layer.type !== 'text') return false;
+  const text = String(layer.text || '');
+  if (ARABIC_TOKEN_RE.test(text) || ARABIC_SCRIPT_RE.test(text)) {
+    return false;
+  }
+  if (CLOCK_OR_DIGIT_TOKEN_RE.test(text)) {
+    return true;
+  }
+  const resolvedFont = resolveVitrifyFont(layer.fontId);
+  if (resolvedFont.group === 'en') return true;
+  return /^[\s0-9:./%°+\-A-Za-z⚡💧•]+$/.test(text.trim());
+}
+
 /**
  * Resolves all Dynamic Engine v2 {{token}} placeholders into live realistic preview values.
+ * Never mutates the underlying {{token}} string in layout_json.
  */
-export function resolvePreviewTokens(rawText, now = new Date(), previewMetrics = {}) {
-  if (typeof rawText !== 'string' || !rawText.includes('{{')) return rawText ?? '';
+export function resolvePreviewTokens(
+  rawText,
+  now = new Date(),
+  previewMetrics = {},
+  { numeralSystem = 'latin' } = {},
+) {
+  if (typeof rawText !== 'string') return '';
+
+  if (!rawText.includes('{{')) {
+    return numeralSystem === 'arabic_indic' ? toArabicIndicDigits(rawText) : rawText;
+  }
 
   const hours24 = now.getHours();
   const hours12 = hours24 % 12 || 12;
@@ -444,12 +856,14 @@ export function resolvePreviewTokens(rawText, now = new Date(), previewMetrics =
     daily_ayah: 'أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ',
   };
 
-  return rawText.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (match, key) => {
+  const resolved = rawText.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (match, key) => {
     const normalized = String(key).toLowerCase();
     return Object.prototype.hasOwnProperty.call(tokenMap, normalized)
       ? tokenMap[normalized]
       : match;
   });
+
+  return formatNumeralPreview(resolved, numeralSystem);
 }
 
 export function clamp01(val, fallback = 0) {
@@ -519,7 +933,7 @@ export function createDefaultLayer(type = 'text', overrides = {}) {
         w: clampRange(overrides.w, 0.06, 1, 0.62),
         h: clampRange(overrides.h, 0.06, 1, 0.28),
         text: typeof overrides.text === 'string' ? overrides.text : '{{time_24}}',
-        fontId: typeof overrides.fontId === 'string' && overrides.fontId ? overrides.fontId : 'DEFAULT',
+        fontId: normalizeFontId(overrides.fontId),
         fontUrl: typeof overrides.fontUrl === 'string' ? overrides.fontUrl : '',
         fontSize: clampRange(overrides.fontSize, 8, 96, 28),
         fontWeight: clampRange(overrides.fontWeight, 300, 900, 700),
@@ -763,12 +1177,19 @@ export function normalizeEngineV2Layout(raw, fallbackAspect = '4x2') {
         .map((layer) => createDefaultLayer(layer.type, layer))
     : [];
 
-  return {
+  const normalized = {
     version: ENGINE_V2_VERSION,
     aspect: safeAspect,
     background,
     layers,
   };
+
+  const defaultAr = normalizeFontId(raw.defaultArabicFontId);
+  if (defaultAr !== 'DEFAULT') normalized.defaultArabicFontId = defaultAr;
+  const defaultDigit = normalizeFontId(raw.defaultDigitFontId);
+  if (defaultDigit !== 'DEFAULT') normalized.defaultDigitFontId = defaultDigit;
+
+  return normalized;
 }
 
 /**
@@ -886,7 +1307,7 @@ export const STARTER_TEMPLATES = [
           w: 0.38,
           h: 0.16,
           text: '{{hijri_day}} {{hijri_month}}',
-          fontId: 'cairo_bold',
+          fontId: 'ar_cairo',
           fontSize: 12,
           fontWeight: 600,
           color: '#E5ECF8',
@@ -901,7 +1322,7 @@ export const STARTER_TEMPLATES = [
           w: 0.52,
           h: 0.46,
           text: '{{time_24}}',
-          fontId: 'outfit',
+          fontId: 'en_outfit',
           fontSize: 48,
           fontWeight: 800,
           color: '#FFFFFF',
@@ -929,7 +1350,7 @@ export const STARTER_TEMPLATES = [
           w: 0.6,
           h: 0.18,
           text: '{{date_ar}}',
-          fontId: 'cairo_bold',
+          fontId: 'ar_cairo',
           fontSize: 14,
           fontWeight: 600,
           color: '#F3F6FA',
@@ -944,7 +1365,7 @@ export const STARTER_TEMPLATES = [
           w: 0.24,
           h: 0.18,
           text: '⚡ {{battery_pct}}',
-          fontId: 'outfit',
+          fontId: 'en_outfit',
           fontSize: 13,
           fontWeight: 600,
           color: '#34D399',
@@ -1011,7 +1432,7 @@ export const STARTER_TEMPLATES = [
           w: 0.6,
           h: 0.13,
           text: '{{day_ar}} {{day_num}}',
-          fontId: 'cairo_bold',
+          fontId: 'ar_cairo',
           fontSize: 12,
           fontWeight: 700,
           color: '#FFFFFF',
@@ -1048,7 +1469,7 @@ export const STARTER_TEMPLATES = [
           w: 0.46,
           h: 0.16,
           text: 'الصلاة القادمة',
-          fontId: 'cairo_bold',
+          fontId: 'ar_cairo',
           fontSize: 12,
           fontWeight: 600,
           color: '#A7F3D0',
@@ -1063,7 +1484,7 @@ export const STARTER_TEMPLATES = [
           w: 0.54,
           h: 0.28,
           text: '{{next_prayer_ar}} • {{next_prayer_time}}',
-          fontId: 'el_messiri_bold',
+          fontId: 'ar_el_messiri',
           fontSize: 22,
           fontWeight: 700,
           color: '#FFFFFF',
@@ -1090,7 +1511,7 @@ export const STARTER_TEMPLATES = [
           w: 0.3,
           h: 0.22,
           text: '-{{next_prayer_countdown}}',
-          fontId: 'orbitron',
+          fontId: 'en_orbitron',
           fontSize: 15,
           fontWeight: 700,
           color: '#6EE7B7',
@@ -1132,7 +1553,7 @@ export const STARTER_TEMPLATES = [
           w: 0.84,
           h: 0.17,
           text: 'فجر {{fajr}}  •  ظهر {{dhuhr}}  •  عصر {{asr}}  •  مغرب {{maghrib}}  •  عشاء {{isha}}',
-          fontId: 'tajawal_bold',
+          fontId: 'ar_almarai',
           fontSize: 10.5,
           fontWeight: 600,
           color: '#F1F5F9',
@@ -1183,7 +1604,7 @@ export const STARTER_TEMPLATES = [
           w: 0.31,
           h: 0.16,
           text: 'البطارية',
-          fontId: 'cairo_bold',
+          fontId: 'ar_cairo',
           fontSize: 11.5,
           fontWeight: 600,
           color: '#A7F3D0',
@@ -1212,7 +1633,7 @@ export const STARTER_TEMPLATES = [
           w: 0.31,
           h: 0.16,
           text: 'تقدم اليوم',
-          fontId: 'cairo_bold',
+          fontId: 'ar_cairo',
           fontSize: 11.5,
           fontWeight: 600,
           color: '#BAE6FD',
@@ -1227,7 +1648,7 @@ export const STARTER_TEMPLATES = [
           w: 0.27,
           h: 0.16,
           text: 'التخزين',
-          fontId: 'cairo_bold',
+          fontId: 'ar_cairo',
           fontSize: 12,
           fontWeight: 700,
           color: '#FFFFFF',
@@ -1242,7 +1663,7 @@ export const STARTER_TEMPLATES = [
           w: 0.27,
           h: 0.2,
           text: '{{storage_free}}',
-          fontId: 'outfit',
+          fontId: 'en_outfit',
           fontSize: 17,
           fontWeight: 700,
           color: '#FBBF24',
@@ -1270,7 +1691,7 @@ export const STARTER_TEMPLATES = [
           w: 0.27,
           h: 0.15,
           text: 'السنة {{year_progress_pct}}',
-          fontId: 'tajawal_bold',
+          fontId: 'ar_almarai',
           fontSize: 10.5,
           fontWeight: 600,
           color: '#94A3B8',
@@ -1319,7 +1740,7 @@ export const STARTER_TEMPLATES = [
           w: 0.52,
           h: 0.44,
           text: '{{temp}}',
-          fontId: 'outfit',
+          fontId: 'en_outfit',
           fontSize: 48,
           fontWeight: 800,
           color: '#FFFFFF',
@@ -1334,7 +1755,7 @@ export const STARTER_TEMPLATES = [
           w: 0.58,
           h: 0.18,
           text: '{{weather_cond_ar}} • {{city}}',
-          fontId: 'cairo_bold',
+          fontId: 'ar_cairo',
           fontSize: 13.5,
           fontWeight: 700,
           color: '#F1F5F9',
@@ -1362,7 +1783,7 @@ export const STARTER_TEMPLATES = [
           w: 0.38,
           h: 0.14,
           text: '{{high_low}} • 💧{{humidity}}',
-          fontId: 'outfit',
+          fontId: 'en_outfit',
           fontSize: 11,
           fontWeight: 600,
           color: '#FFFFFF',

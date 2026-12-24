@@ -638,7 +638,7 @@ export function StyleControlsTab({
             marginBottom: 10,
           }}
         >
-          <div className="input-with-icon" style={{ flex: '1 1 250px', minWidth: 200 }}>
+          <div className="input-with-icon" style={{ flex: '1 1 220px', minWidth: 0 }}>
             <span className="input-icon-right">
               <Search size={16} />
             </span>

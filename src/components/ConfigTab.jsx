@@ -2109,8 +2109,7 @@ export function ConfigTab({
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button
               type="submit"
-              className="btn btn-primary"
-              style={{ minWidth: 215, padding: '12px 22px' }}
+              className="btn btn-primary btn-submit-responsive"
               disabled={saving}
             >
               {saving ? (
@@ -2303,8 +2302,7 @@ export function ConfigTab({
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button
               type="submit"
-              className="btn btn-primary"
-              style={{ minWidth: 220, padding: '12px 22px' }}
+              className="btn btn-primary btn-submit-responsive"
               disabled={saving}
             >
               {saving ? (

@@ -1481,7 +1481,7 @@ export function UsersTab({
                 marginBottom: 12,
               }}
             >
-              <div className="input-with-icon" style={{ flex: 1, minWidth: 220 }}>
+              <div className="input-with-icon" style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <span className="input-icon-right">
                   <Search size={16} />
                 </span>

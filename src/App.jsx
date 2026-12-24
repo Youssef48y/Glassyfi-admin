@@ -15,6 +15,7 @@ import {
   Menu,
   X,
   Bug,
+  Wand2,
 } from 'lucide-react';
 import { supabase, verifyAdminAccess } from './lib/supabase';
 import { LoginScreen } from './components/LoginScreen';
@@ -22,6 +23,7 @@ import { ToastList } from './components/Toast';
 import { DashboardTab } from './components/DashboardTab';
 import { WallpapersTab } from './components/WallpapersTab';
 import { WidgetsTab } from './components/WidgetsTab';
+import { WidgetStudioTab } from './components/WidgetStudioTab';
 import { UsersTab } from './components/UsersTab';
 import { LabFeedbackTab } from './components/LabFeedbackTab';
 import { SecurityTab } from './components/SecurityTab';
@@ -41,6 +43,7 @@ const NAV_GROUPS = [
     items: [
       { id: 'wallpapers', label: 'الخلفيات', shortLabel: 'الخلفيات', icon: ImageIcon },
       { id: 'widgets', label: 'الويدجيت والثيمات', shortLabel: 'الويدجيت', icon: LayoutGrid },
+      { id: 'widget_studio', label: 'استوديو الودجيت', shortLabel: 'الاستوديو', icon: Wand2 },
     ],
   },
   {
@@ -62,8 +65,8 @@ const NAV_GROUPS = [
 ];
 
 const ALL_TABS = NAV_GROUPS.flatMap((g) => g.items);
-const MOBILE_PRIMARY_IDS = ['dashboard', 'wallpapers', 'widgets', 'users'];
-const MOBILE_MORE_IDS = ['lab_feedback', 'security', 'errors', 'notifications', 'config'];
+const MOBILE_PRIMARY_IDS = ['dashboard', 'wallpapers', 'widget_studio', 'users'];
+const MOBILE_MORE_IDS = ['widgets', 'lab_feedback', 'security', 'errors', 'notifications', 'config'];
 
 const REALTIME_TABLES = [
   'app_users',
@@ -430,7 +433,10 @@ export default function App() {
   function getTabBadge(tabId) {
     if (tabId === 'wallpapers') return { value: wallpapers.length, alert: false };
     if (tabId === 'widgets') {
-      return { value: widgets.length + depthTools.length + dynamicWidgets.length, alert: false };
+      return { value: widgets.length + depthTools.length, alert: false };
+    }
+    if (tabId === 'widget_studio') {
+      return { value: dynamicWidgets.length, alert: false };
     }
     if (tabId === 'users') return { value: users.length, alert: false };
     if (tabId === 'lab_feedback') {
@@ -492,17 +498,29 @@ export default function App() {
     <div className="app-shell">
       <ToastList toasts={toasts} onDismiss={dismissToast} />
 
-      {/* Mobile Sticky Header */}
+      {/* Phone & Tablet Sticky Topbar (< 1200px) */}
       <header className="mobile-topbar">
-        <div className="brand-mark">
+        <div className="brand-mark" style={{ minWidth: 0 }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-icon topbar-drawer-btn"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="فتح قائمة الأقسام"
+            style={{ position: 'relative', flexShrink: 0 }}
+          >
+            <Menu size={18} />
+            {moreAlertsTotal > 0 && <span className="nav-dot">{moreAlertsTotal}</span>}
+          </button>
           <div className="brand-icon" style={{ width: 35, height: 35, borderRadius: 10 }}>
             <Sparkles size={18} />
           </div>
-          <div>
-            <div className="brand-title" style={{ fontSize: '0.95rem' }}>
-              لوحة تحكم Vitrify
+          <div style={{ minWidth: 0 }}>
+            <div className="brand-title" style={{ fontSize: '0.94rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              Vitrify Admin
             </div>
-            <div className="brand-subtitle">{currentTabMeta.label}</div>
+            <div className="brand-subtitle" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {currentTabMeta.label}
+            </div>
           </div>
         </div>
 
@@ -516,20 +534,20 @@ export default function App() {
           </span>
           <button
             type="button"
-            className="btn btn-secondary btn-icon"
+            className="btn btn-secondary btn-icon topbar-action-btn"
             onClick={fetchAllData}
             disabled={dataLoading}
             aria-label="تحديث البيانات"
           >
-            <RefreshCw size={15} className={dataLoading ? 'spinner' : ''} />
+            <RefreshCw size={16} className={dataLoading ? 'spinner' : ''} />
           </button>
           <button
             type="button"
-            className="btn btn-danger btn-icon"
+            className="btn btn-danger btn-icon topbar-action-btn"
             onClick={handleLogout}
             aria-label="تسجيل الخروج"
           >
-            <LogOut size={15} />
+            <LogOut size={16} />
           </button>
         </div>
       </header>
@@ -662,6 +680,13 @@ export default function App() {
             notify={notify}
           />
         )}
+        {activeTab === 'widget_studio' && (
+          <WidgetStudioTab
+            dynamicWidgets={dynamicWidgets}
+            onRefresh={fetchAllData}
+            notify={notify}
+          />
+        )}
         {activeTab === 'users' && (
           <UsersTab
             users={users}
@@ -724,7 +749,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Dock */}
+      {/* Phone Bottom Dock (< 768px only; hidden on Tablets & Desktop) */}
       <nav className="mobile-bottom-nav" aria-label="شريط التنقل السفلي">
         {MOBILE_PRIMARY_IDS.map((id) => {
           const tab = ALL_TABS.find((t) => t.id === id);
@@ -749,59 +774,103 @@ export default function App() {
         >
           {moreAlertsTotal > 0 && <span className="nav-dot">{moreAlertsTotal}</span>}
           <Menu size={19} />
-          <span>المزيد</span>
+          <span>الأقسام</span>
         </button>
       </nav>
 
-      {/* Mobile Bottom Sheet */}
+      {/* Full RTL Slide-Over Navigation Drawer for Phone & Tablet (< 1200px) */}
       {mobileMenuOpen && (
-        <div className="sheet-backdrop" onClick={() => setMobileMenuOpen(false)}>
-          <div
-            className="sheet-box"
+        <div className="nav-drawer-backdrop" onClick={() => setMobileMenuOpen(false)}>
+          <aside
+            className="nav-drawer-panel"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
-            aria-label="أقسام إضافية"
+            aria-label="قائمة أقسام لوحة التحكم"
           >
             <div className="modal-head" style={{ marginBottom: 12 }}>
-              <h2>أقسام لوحة التحكم</h2>
+              <div className="brand-mark">
+                <div className="brand-icon" style={{ width: 34, height: 34, borderRadius: 10 }}>
+                  <Sparkles size={17} />
+                </div>
+                <div>
+                  <div className="brand-title" style={{ fontSize: '0.96rem' }}>Vitrify Admin</div>
+                  <div className="brand-subtitle">rev #{appConfig?.config_revision ?? 1}</div>
+                </div>
+              </div>
               <button
                 type="button"
-                className="btn btn-ghost btn-icon"
+                className="btn btn-ghost btn-icon topbar-action-btn"
                 onClick={() => setMobileMenuOpen(false)}
-                aria-label="إغلاق"
+                aria-label="إغلاق القائمة"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {MOBILE_MORE_IDS.map((id) => {
-                const tab = ALL_TABS.find((t) => t.id === id);
-                const Icon = tab.icon;
-                const badge = getTabBadge(tab.id);
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    className={`rail-btn${activeTab === tab.id ? ' active' : ''}`}
-                    style={{ padding: '12px 14px' }}
-                    onClick={() => handleSelectTab(tab.id)}
-                  >
-                    <span className="rail-btn-inner">
-                      <Icon size={18} />
-                      <span>{tab.label}</span>
-                    </span>
-                    {badge !== null && (
-                      <span className={`rail-count${badge.alert ? ' alert' : ''}`}>
-                        {badge.value}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+            <nav className="rail-nav" style={{ marginTop: 4 }}>
+              {NAV_GROUPS.map((group) => (
+                <div key={group.label}>
+                  <div className="rail-section-label">{group.label}</div>
+                  {group.items.map((tab) => {
+                    const Icon = tab.icon;
+                    const badge = getTabBadge(tab.id);
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        className={`rail-btn${activeTab === tab.id ? ' active' : ''}`}
+                        style={{ padding: '12px 13px' }}
+                        onClick={() => handleSelectTab(tab.id)}
+                      >
+                        <span className="rail-btn-inner">
+                          <Icon size={18} />
+                          <span>{tab.label}</span>
+                        </span>
+                        {badge !== null && (
+                          <span className={`rail-count${badge.alert ? ' alert' : ''}`}>
+                            {badge.value}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
+
+            <div className="rail-footer">
+              <div className="admin-chip">
+                <span className="admin-chip-label">حساب المدير</span>
+                <span className="admin-chip-email mono">{adminRecord.email}</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    fetchAllData();
+                  }}
+                  disabled={dataLoading}
+                >
+                  <RefreshCw size={14} className={dataLoading ? 'spinner' : ''} />
+                  تحديث
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    handleLogout();
+                  }}
+                >
+                  <LogOut size={14} />
+                  خروج
+                </button>
+              </div>
             </div>
-          </div>
+          </aside>
         </div>
       )}
     </div>

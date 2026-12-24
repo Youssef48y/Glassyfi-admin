@@ -1,6 +1,13 @@
-import { supabase, SUPABASE_URL, WALLPAPERS_BUCKET } from './supabase';
+import {
+  supabase,
+  SUPABASE_URL,
+  WALLPAPERS_BUCKET,
+  WIDGET_ASSETS_BUCKET,
+} from './supabase';
 
 export const MAX_WALLPAPER_BYTES = 25 * 1024 * 1024; // 25MB
+export const MAX_WIDGET_IMAGE_BYTES = 15 * 1024 * 1024; // 15MB
+export const MAX_WIDGET_FONT_BYTES = 10 * 1024 * 1024; // 10MB
 export const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 export function validateImageFile(file) {
@@ -136,5 +143,120 @@ export async function uploadLosslessToBucket(
     publicUrl: urlData.publicUrl,
     storagePath,
     byteSize: fileOrBlob?.size || 0,
+  };
+}
+
+/**
+ * Extracts a bucket-relative storage path from any Supabase public storage URL.
+ */
+export function extractBucketStoragePath(publicUrl, bucketName = WIDGET_ASSETS_BUCKET) {
+  if (!publicUrl || typeof publicUrl !== 'string') return null;
+  const marker = `${SUPABASE_URL}/storage/v1/object/public/${bucketName}/`;
+  if (!publicUrl.startsWith(marker)) return null;
+  return decodeURIComponent(publicUrl.slice(marker.length).split('?')[0]);
+}
+
+/**
+ * Uploads an image (PNG/WebP/JPG up to 15MB) or cloud font (.ttf/.otf up to 10MB)
+ * to the dedicated public `widget-assets` Supabase Storage bucket.
+ */
+export async function uploadWidgetAsset(file, { folder = 'images' } = {}) {
+  if (!file) throw new Error('لم يتم اختيار ملف');
+
+  const isFont = folder === 'fonts';
+  const rawName = String(file.name || '').trim();
+  const extFromName = rawName.includes('.') ? rawName.split('.').pop().toLowerCase() : '';
+
+  if (isFont) {
+    const allowedFontExts = ['ttf', 'otf'];
+    const ext = allowedFontExts.includes(extFromName) ? extFromName : '';
+    if (!ext) {
+      throw new Error('صيغة الخط غير مدعومة. الصيغ المسموحة: TTF أو OTF فقط');
+    }
+    if (file.size > MAX_WIDGET_FONT_BYTES) {
+      throw new Error('حجم ملف الخط يتجاوز الحد الأقصى المسموح (10 ميجابايت)');
+    }
+    const contentType = ext === 'otf' ? 'font/otf' : 'font/ttf';
+    const storagePath = `fonts/${generateUniqueId()}.${ext}`;
+    const { error: uploadError } = await supabase.storage
+      .from(WIDGET_ASSETS_BUCKET)
+      .upload(storagePath, file, {
+        contentType,
+        cacheControl: '31536000',
+        upsert: false,
+      });
+
+    if (uploadError) {
+      throw new Error(uploadError.message || 'فشل رفع ملف الخط إلى التخزين السحابي');
+    }
+
+    const { data: urlData } = supabase.storage
+      .from(WIDGET_ASSETS_BUCKET)
+      .getPublicUrl(storagePath);
+
+    if (!urlData?.publicUrl) {
+      throw new Error('تعذر استخراج الرابط العام للخط المرفوع');
+    }
+
+    return {
+      publicUrl: urlData.publicUrl,
+      storagePath,
+      byteSize: file.size || 0,
+      fileName: rawName || `font.${ext}`,
+    };
+  }
+
+  // Image asset upload (PNG / WebP / JPG)
+  const allowedImgExts = ['png', 'webp', 'jpg', 'jpeg'];
+  const isImageMime = ALLOWED_MIME_TYPES.includes(file.type);
+  const isImageExt = allowedImgExts.includes(extFromName);
+  if (!isImageMime && !isImageExt) {
+    throw new Error('صيغة الصورة غير مدعومة. الصيغ المسموحة: PNG, WebP, JPG');
+  }
+  if (file.size > MAX_WIDGET_IMAGE_BYTES) {
+    throw new Error('حجم الصورة يتجاوز الحد الأقصى المسموح (15 ميجابايت)');
+  }
+
+  const cleanExt =
+    extFromName === 'jpeg'
+      ? 'jpg'
+      : allowedImgExts.includes(extFromName)
+        ? extFromName
+        : getExtensionFromFile(file);
+  const contentType =
+    cleanExt === 'png'
+      ? 'image/png'
+      : cleanExt === 'webp'
+        ? 'image/webp'
+        : 'image/jpeg';
+
+  const cleanFolder = String(folder || 'images').replace(/^\/+|\/+$/g, '') || 'images';
+  const storagePath = `${cleanFolder}/${generateUniqueId()}.${cleanExt}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(WIDGET_ASSETS_BUCKET)
+    .upload(storagePath, file, {
+      contentType,
+      cacheControl: '31536000',
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw new Error(uploadError.message || 'فشل رفع الصورة إلى التخزين السحابي');
+  }
+
+  const { data: urlData } = supabase.storage
+    .from(WIDGET_ASSETS_BUCKET)
+    .getPublicUrl(storagePath);
+
+  if (!urlData?.publicUrl) {
+    throw new Error('تعذر استخراج الرابط العام للصورة المرفوعة');
+  }
+
+  return {
+    publicUrl: urlData.publicUrl,
+    storagePath,
+    byteSize: file.size || 0,
+    fileName: rawName || `asset.${cleanExt}`,
   };
 }

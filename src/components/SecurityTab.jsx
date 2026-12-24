@@ -175,7 +175,7 @@ export function SecurityTab({ securityAlerts, users, onRefresh, notify }) {
       </div>
 
       {/* Security Summary KPIs */}
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+      <div className="kpi-grid-3">
         <div className="kpi-card">
           <div className="kpi-top">
             <span className="kpi-label">تنبيهات بانتظار الإجراء</span>

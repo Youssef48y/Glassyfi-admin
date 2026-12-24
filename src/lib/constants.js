@@ -43,7 +43,25 @@ export const WIDGET_CATEGORY_META = {
   weather: { label: 'ويدجيت الطقس', order: 4 },
   apps: { label: 'مجلدات التطبيقات', order: 5 },
   sports: { label: 'الرياضة', labelEn: 'Sports', order: 6 },
+  lifestyle: { label: 'أسلوب الحياة', labelEn: 'Lifestyle', order: 7 },
 };
+
+export const DYNAMIC_WIDGET_CATEGORIES = [
+  { value: 'digital_glass', labelAr: 'ساعات زجاجية ورقمية', labelEn: 'Digital Glass' },
+  { value: 'analog', labelAr: 'ساعات عقارب', labelEn: 'Analog' },
+  { value: 'dates', labelAr: 'تواريخ وهجري', labelEn: 'Dates' },
+  { value: 'weather', labelAr: 'الطقس', labelEn: 'Weather' },
+  { value: 'apps', labelAr: 'التطبيقات', labelEn: 'Apps' },
+  { value: 'sports', labelAr: 'الرياضة', labelEn: 'Sports' },
+  { value: 'lifestyle', labelAr: 'أسلوب الحياة والصلاة', labelEn: 'Lifestyle' },
+];
+
+export const DYNAMIC_ASPECT_OPTIONS = [
+  { value: '2x2', label: 'مربع 2×2', ratio: '1 / 1', cols: 2, rows: 2, previewW: 232, previewH: 232 },
+  { value: '4x2', label: 'عريض 4×2', ratio: '2 / 1', cols: 4, rows: 2, previewW: 360, previewH: 184 },
+  { value: '4x1', label: 'شريط 4×1', ratio: '4 / 1', cols: 4, rows: 1, previewW: 360, previewH: 96 },
+  { value: '4x4', label: 'كبير 4×4', ratio: '1 / 1', cols: 4, rows: 4, previewW: 312, previewH: 312 },
+];
 
 export const WIDGET_SIZE_META = {
   sports_ticker_bar: '4x1',

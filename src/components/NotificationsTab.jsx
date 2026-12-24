@@ -247,7 +247,7 @@ function AudienceMultiSelect({
             <input
               type="search"
               className="input"
-              style={{ padding: '8px 11px', fontSize: '0.82rem', flex: 1, minWidth: 200 }}
+              style={{ padding: '8px 11px', fontSize: '0.82rem', flex: '1 1 180px', minWidth: 0 }}
               placeholder="ابحث بكنية الجهاز أو كود المستخدم أو نوع الهاتف أو الملاحظة..."
               value={searchValue}
               onChange={(e) => onSearchChange(e.target.value)}
@@ -1155,7 +1155,7 @@ export function NotificationsTab({
                 gap: 12,
               }}
             >
-              <div className="switch-row" style={{ minWidth: 220 }}>
+              <div className="switch-row" style={{ flex: '1 1 200px', minWidth: 0 }}>
                 <span className="switch-title">مفعّلة فور النشر</span>
                 <ToggleSwitch
                   checked={popupActive}

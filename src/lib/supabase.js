@@ -6,6 +6,7 @@ export const SUPABASE_PUBLISHABLE_KEY =
   'sb_publishable_jnlFQKqoCxDe0oOFUrrZfg_TZNfgrIY';
 
 export const WALLPAPERS_BUCKET = 'wallpapers';
+export const WIDGET_ASSETS_BUCKET = 'widget-assets';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {

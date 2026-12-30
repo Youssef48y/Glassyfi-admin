@@ -41,9 +41,10 @@ export const WIDGET_CATEGORY_META = {
   digital_glass: { label: 'الساعات الزجاجية والرقمية', order: 2 },
   dates: { label: 'التواريخ والخط العربي', order: 3 },
   weather: { label: 'ويدجيت الطقس', order: 4 },
-  apps: { label: 'مجلدات التطبيقات', order: 5 },
-  sports: { label: 'الرياضة', labelEn: 'Sports', order: 6 },
-  lifestyle: { label: 'أسلوب الحياة', labelEn: 'Lifestyle', order: 7 },
+  photos: { label: 'ويدجيت الصور', labelEn: 'Photos', order: 5 },
+  apps: { label: 'مجلدات التطبيقات', order: 6 },
+  sports: { label: 'الرياضة', labelEn: 'Sports', order: 7 },
+  lifestyle: { label: 'أسلوب الحياة', labelEn: 'Lifestyle', order: 8 },
 };
 
 export const DYNAMIC_WIDGET_CATEGORIES = [
@@ -51,6 +52,7 @@ export const DYNAMIC_WIDGET_CATEGORIES = [
   { value: 'analog', labelAr: 'ساعات عقارب', labelEn: 'Analog' },
   { value: 'dates', labelAr: 'تواريخ وهجري', labelEn: 'Dates' },
   { value: 'weather', labelAr: 'الطقس', labelEn: 'Weather' },
+  { value: 'photos', labelAr: 'الصور', labelEn: 'Photos' },
   { value: 'apps', labelAr: 'التطبيقات', labelEn: 'Apps' },
   { value: 'sports', labelAr: 'الرياضة', labelEn: 'Sports' },
   { value: 'lifestyle', labelAr: 'أسلوب الحياة والصلاة', labelEn: 'Lifestyle' },
@@ -71,6 +73,23 @@ export const WIDGET_SIZE_META = {
   sports_standings_large: '4x4',
   sports_my_team_square: '4x2',
   sports_scorers_wide: '4x2',
+  // v3.2.0 / v3.3.0 Flagship, Pharaoh & Photo Native Widgets
+  thuluth_depth_prayer_wide: '4x2',
+  mashrabiya_prayer_wide: '4x2',
+  royal_thuluth_calendar_large: '4x4',
+  pharaoh_gold_clock: '4x2',
+  pharaoh_side_thuluth: '4x2',
+  pharaoh_front_thuluth: '4x2',
+  pharaoh_royal_gold: '4x2',
+  liquid_tall_wide_clock: '4x2',
+  liquid_tall_stacked_clock: '2x2',
+  photo_calendar_square: '2x2',
+  photo_collage_grid: '2x2',
+  photo_story_banner: '4x2',
+  photo_collage_triple: '4x4',
+  photo_analog_clock: '2x2',
+  photo_editorial_clock: '2x2',
+  photo_weather_clock_wide: '4x2',
 };
 
 export const PRO_GRANT_OPTIONS = {

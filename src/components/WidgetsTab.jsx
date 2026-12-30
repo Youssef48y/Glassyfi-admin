@@ -24,6 +24,7 @@ import {
   Flame,
   Palette,
   Trophy,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { supabase, triggerSilentSync } from '../lib/supabase';
 import {
@@ -1479,7 +1480,7 @@ export function WidgetsTab({
                 ترتيب المعرض الموحّد
                 <span className="chip-count">({widgets.length})</span>
               </button>
-              {['analog', 'digital_glass', 'dates', 'weather', 'apps', 'sports'].map((cat) => {
+              {['analog', 'digital_glass', 'dates', 'weather', 'photos', 'apps', 'sports'].map((cat) => {
                 const count = widgets.filter((w) => w.category === cat).length;
                 return (
                   <button
@@ -1492,6 +1493,7 @@ export function WidgetsTab({
                     }}
                   >
                     {cat === 'sports' && <Trophy size={12} />}
+                    {cat === 'photos' && <ImageIcon size={12} />}
                     {WIDGET_CATEGORY_META[cat]?.label || cat}
                     <span className="chip-count">({count})</span>
                   </button>
@@ -1696,6 +1698,7 @@ export function WidgetsTab({
               <div className="group-divider">
                 <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                   {catKey === 'sports' && <Trophy size={17} color="var(--emerald)" />}
+                  {catKey === 'photos' && <ImageIcon size={17} color="var(--sky)" />}
                   {WIDGET_CATEGORY_META[catKey]?.label || catKey}
                   {WIDGET_CATEGORY_META[catKey]?.labelEn && (
                     <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-secondary)' }}>

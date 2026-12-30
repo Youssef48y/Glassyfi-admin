@@ -32,6 +32,7 @@ import {
   LayoutGrid,
   Flame,
   Check,
+  PanelBottom,
 } from 'lucide-react';
 import {
   supabase,
@@ -44,6 +45,7 @@ import { formatFileSize } from '../lib/imageUtils';
 import { ToggleSwitch } from './ToggleSwitch';
 import { ConfirmDialog } from './ConfirmDialog';
 import { LosslessImagePickerField } from './LosslessImagePickerField';
+import { BottomBarConfigPanel } from './BottomBarConfigPanel';
 
 const GITHUB_RELEASES_URL =
   'https://api.github.com/repos/Youssef48y/glassyfi-apk/releases?per_page=10';
@@ -1064,7 +1066,7 @@ export function ConfigTab({
       <div className="page-header">
         <div className="page-title-group">
           <h1>الإعدادات، التحديث والدعم</h1>
-          <p>التحديث التلقائي، الصيانة، روابط الدعم، الرسالة الترحيبية، الشروط والأحكام، والأسئلة الشائعة</p>
+          <p>التحديث التلقائي، الصيانة، أزرار الشريط السفلي، روابط الدعم، الرسالة الترحيبية، الشروط، والأسئلة الشائعة</p>
         </div>
 
         <div className="header-actions">
@@ -1094,6 +1096,14 @@ export function ConfigTab({
           </button>
           <button
             type="button"
+            className={`segmented-btn${subTab === 'bottom_bar' ? ' active' : ''}`}
+            onClick={() => setSubTab('bottom_bar')}
+          >
+            <PanelBottom size={15} />
+            أزرار الشريط السفلي
+          </button>
+          <button
+            type="button"
             className={`segmented-btn${subTab === 'content' ? ' active' : ''}`}
             onClick={() => setSubTab('content')}
           >
@@ -1116,6 +1126,12 @@ export function ConfigTab({
           <Loader2 size={28} className="spinner" />
           <span>جاري تحميل إعدادات التطبيق...</span>
         </div>
+      ) : subTab === 'bottom_bar' ? (
+        <BottomBarConfigPanel
+          config={config}
+          onRefresh={onRefresh}
+          notify={notify}
+        />
       ) : subTab === 'update' ? (
         <form onSubmit={handleSaveConfig}>
           <div className="glass-panel section-card">

@@ -4,6 +4,9 @@
  *
  * Stored in public.app_config.bottom_bar_config (jsonb):
  * {
+ *   "showLabels": false,
+ *   "orderAr": ["widgets", "depth", "templates", "walls"],
+ *   "orderEn": ["widgets", "depth", "templates", "walls"],
  *   "tabs": {
  *     "widgets":   { "visible": true, "audience": "all", "labelAr": null, "labelEn": null, "badgeText": null,   "badgeColorHex": null },
  *     "design":    { "visible": true, "audience": "all", "labelAr": null, "labelEn": null, "badgeText": "Beta", "badgeColorHex": "#0A84FF" },
@@ -17,30 +20,36 @@
 export const BOTTOM_BAR_TAB_DEFS = [
   {
     id: 'widgets',
+    placement: 'dock',
     defaultAr: 'الودجات',
     defaultEn: 'Widgets',
     descAr: 'معرض الويدجيت الأساسية والجديدة والأكثر استخداماً',
   },
   {
     id: 'design',
-    defaultAr: 'تصميم',
-    defaultEn: 'Design',
-    descAr: 'محرر وتخصيص تصميم الويدجيت والألوان والخطوط',
+    placement: 'hero_card',
+    cardTitleAr: 'كارت صمّم ويدجتك الخاص + (أعلى الرئيسية)',
+    defaultAr: 'صمّم ويدجتك الخاص +',
+    defaultEn: 'Design Your Own +',
+    descAr: 'يتحكم في ظهور وفئة الجمهور وشارة "Beta" لكارت التصميم بأعلى الشاشة الرئيسية (وليس زراً خامساً في البار السفلي)',
   },
   {
     id: 'depth',
+    placement: 'dock',
     defaultAr: 'العمق',
     defaultEn: 'Depth',
     descAr: 'استوديو العمق وساعات خلفية شاشة القفل',
   },
   {
     id: 'templates',
+    placement: 'dock',
     defaultAr: 'قوالبي',
     defaultEn: 'Templates',
     descAr: 'القوالب المحفوظة وإعدادات المستخدم الجاهزة',
   },
   {
     id: 'walls',
+    placement: 'dock',
     defaultAr: 'خلفيات',
     defaultEn: 'Walls',
     descAr: 'معرض خلفيات العمق والخلفيات السحابية',
@@ -48,6 +57,20 @@ export const BOTTOM_BAR_TAB_DEFS = [
 ];
 
 export const BOTTOM_BAR_TAB_IDS = BOTTOM_BAR_TAB_DEFS.map((t) => t.id);
+
+export const BOTTOM_BAR_DOCK_TAB_IDS = ['widgets', 'depth', 'templates', 'walls'];
+
+export const BOTTOM_BAR_HERO_CARD_ID = 'design';
+
+export const DEFAULT_BOTTOM_BAR_ORDER = [...BOTTOM_BAR_DOCK_TAB_IDS];
+
+export const BOTTOM_BAR_TAB_DEF_MAP = Object.fromEntries(
+  BOTTOM_BAR_TAB_DEFS.map((d) => [d.id, d]),
+);
+
+export const BOTTOM_BAR_DOCK_TAB_DEFS = BOTTOM_BAR_TAB_DEFS.filter(
+  (d) => d.placement === 'dock',
+);
 
 export const BOTTOM_BAR_AUDIENCE_OPTIONS = [
   { value: 'all', label: 'الكل' },
@@ -77,6 +100,9 @@ export const BOTTOM_BAR_COLOR_PRESETS = [
 ];
 
 export const DEFAULT_BOTTOM_BAR_CONFIG = {
+  showLabels: false,
+  orderAr: [...DEFAULT_BOTTOM_BAR_ORDER],
+  orderEn: [...DEFAULT_BOTTOM_BAR_ORDER],
   tabs: {
     widgets: { visible: true, audience: 'all', labelAr: null, labelEn: null, badgeText: null, badgeColorHex: null },
     design: { visible: true, audience: 'all', labelAr: null, labelEn: null, badgeText: 'Beta', badgeColorHex: '#0A84FF' },
@@ -100,6 +126,49 @@ export function normalizeHexColor(val) {
   if (!trimmed) return null;
   const withHash = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
   return HEX_COLOR_RE.test(withHash) ? withHash.toUpperCase() : null;
+}
+
+/**
+ * Ensures bottom-bar tab ordering arrays always contain the exact 4 dock tab IDs
+ * with no duplicates, no 'design' hero card ID, and no unknown entries.
+ */
+export function normalizeBottomBarOrder(rawOrder) {
+  const validSet = new Set(BOTTOM_BAR_DOCK_TAB_IDS);
+  const result = [];
+  const seen = new Set();
+
+  if (Array.isArray(rawOrder)) {
+    for (const item of rawOrder) {
+      if (typeof item === 'string' && validSet.has(item) && !seen.has(item)) {
+        seen.add(item);
+        result.push(item);
+      }
+    }
+  }
+
+  for (const fallbackId of DEFAULT_BOTTOM_BAR_ORDER) {
+    if (!seen.has(fallbackId)) {
+      seen.add(fallbackId);
+      result.push(fallbackId);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Pure helper to swap an item in a bottom-bar order array by delta (-1 or +1).
+ */
+export function moveOrderItem(order, index, delta) {
+  const arr = normalizeBottomBarOrder(order);
+  const target = index + delta;
+  if (index < 0 || index >= arr.length || target < 0 || target >= arr.length) {
+    return arr;
+  }
+  const tmp = arr[index];
+  arr[index] = arr[target];
+  arr[target] = tmp;
+  return arr;
 }
 
 export function normalizeBottomBarTab(rawTab, fallbackTab) {
@@ -136,12 +205,19 @@ export function normalizeBottomBarTab(rawTab, fallbackTab) {
 }
 
 /**
- * Normalizes raw public.app_config.bottom_bar_config into the canonical 5-tab shape.
+ * Normalizes raw public.app_config.bottom_bar_config into the canonical Phase 1 shape
+ * while staying 100% backwards-compatible with older stored JSON.
  */
 export function normalizeBottomBarConfig(raw) {
-  const rawTabs = raw && typeof raw === 'object' && raw.tabs && typeof raw.tabs === 'object'
-    ? raw.tabs
-    : {};
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const rawTabs = obj.tabs && typeof obj.tabs === 'object' ? obj.tabs : {};
+
+  const showLabels =
+    typeof obj.showLabels === 'boolean'
+      ? obj.showLabels
+      : DEFAULT_BOTTOM_BAR_CONFIG.showLabels;
+  const orderAr = normalizeBottomBarOrder(obj.orderAr);
+  const orderEn = normalizeBottomBarOrder(obj.orderEn);
 
   const tabs = {};
   for (const id of BOTTOM_BAR_TAB_IDS) {
@@ -150,7 +226,7 @@ export function normalizeBottomBarConfig(raw) {
       ? normalizeBottomBarTab(rawTabs[id], DEFAULT_BOTTOM_BAR_CONFIG.tabs[id])
       : { ...DEFAULT_BOTTOM_BAR_CONFIG.tabs[id] };
   }
-  return { tabs };
+  return { showLabels, orderAr, orderEn, tabs };
 }
 
 /**
@@ -158,9 +234,8 @@ export function normalizeBottomBarConfig(raw) {
  * Empty strings become null, invalid audiences become 'all', invalid hex colors become null.
  */
 export function serializeBottomBarConfig(draft) {
-  const rawTabs = draft && typeof draft === 'object' && draft.tabs && typeof draft.tabs === 'object'
-    ? draft.tabs
-    : {};
+  const obj = draft && typeof draft === 'object' ? draft : {};
+  const rawTabs = obj.tabs && typeof obj.tabs === 'object' ? obj.tabs : {};
 
   const tabs = {};
   for (const id of BOTTOM_BAR_TAB_IDS) {
@@ -174,7 +249,12 @@ export function serializeBottomBarConfig(draft) {
       badgeColorHex: normalizeHexColor(entry.badgeColorHex),
     };
   }
-  return { tabs };
+  return {
+    showLabels: Boolean(obj.showLabels),
+    orderAr: normalizeBottomBarOrder(obj.orderAr),
+    orderEn: normalizeBottomBarOrder(obj.orderEn),
+    tabs,
+  };
 }
 
 /**

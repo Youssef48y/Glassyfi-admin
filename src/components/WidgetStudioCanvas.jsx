@@ -122,6 +122,14 @@ function buildWidgetFrameStyles(bg, interactive) {
         backdropFilter: 'blur(18px) saturate(180%)',
         WebkitBackdropFilter: 'blur(18px) saturate(180%)',
       };
+    case 'gelatin_glass':
+      return {
+        ...base,
+        background: `linear-gradient(145deg, rgba(255,255,255,0.42) 0%, rgba(165,243,252,0.2) 32%, ${hexToRgba(color, Math.min(0.68, tintOpacity + 0.08))} 68%, rgba(196,181,253,0.2) 100%)`,
+        backdropFilter: 'blur(26px) saturate(200%)',
+        WebkitBackdropFilter: 'blur(26px) saturate(200%)',
+        boxShadow: `${base.boxShadow ? `${base.boxShadow}, ` : ''}inset 0 1px 0 rgba(255,255,255,0.52), inset 0 -1px 0 rgba(165,243,252,0.22)`,
+      };
     case 'solid':
       return {
         ...base,

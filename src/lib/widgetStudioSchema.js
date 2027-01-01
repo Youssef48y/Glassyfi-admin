@@ -83,6 +83,15 @@ export const BG_STYLE_PRESETS = [
     defaultBorderOpacity: 0.46,
   },
   {
+    id: 'gelatin_glass',
+    labelAr: 'الزجاج الجلاتيني',
+    labelEn: 'Gelatin Glass',
+    previewSwatch: 'linear-gradient(145deg, rgba(255,255,255,0.42), rgba(165,243,252,0.22), rgba(196,181,253,0.18))',
+    defaultColor: '#25324B',
+    defaultTintOpacity: 0.26,
+    defaultBorderOpacity: 0.5,
+  },
+  {
     id: 'solid',
     labelAr: 'لون صلب',
     labelEn: 'Solid',
@@ -313,6 +322,15 @@ export const VITRIFY_FONT_CATALOG = [
     cssFamily: "'Harmattan', 'IBM Plex Sans Arabic', sans-serif",
     googleFamily: 'Harmattan:wght@400;600;700',
   },
+  {
+    id: 'ar_thmanyah_sans',
+    group: 'ar',
+    labelAr: 'ثمانية',
+    labelEn: 'Thmanyah Sans',
+    sampleText: 'الخميس ١٢:٣٠ — فيتريفاي',
+    cssFamily: "'IBM Plex Sans Arabic', sans-serif",
+    googleFamily: null,
+  },
 
   // 17 English / Clock Digit Display Fonts (exact Android IDs)
   {
@@ -476,12 +494,22 @@ export const VITRIFY_FONT_CATALOG = [
     googleFamily: 'Bungee+Inline',
     singleWeight: true,
   },
+  {
+    id: 'en_thmanyah_sans',
+    group: 'en',
+    labelAr: 'ثمانية (إنجليزي)',
+    labelEn: 'Thmanyah Sans',
+    sampleText: '12:30 • VITRIFY',
+    cssFamily: "'IBM Plex Sans Arabic', -apple-system, sans-serif",
+    googleFamily: null,
+  },
 ];
 
 // Backward-compatible alias for any callers importing STUDIO_BUNDLED_FONTS
 export const STUDIO_BUNDLED_FONTS = VITRIFY_FONT_CATALOG;
 
 export const LEGACY_FONT_ID_MAP = {
+  thmanyah_sans: 'ar_thmanyah_sans',
   cairo_bold: 'ar_cairo',
   alexandria_bold: 'ar_alexandria',
   amiri_bold: 'ar_amiri',

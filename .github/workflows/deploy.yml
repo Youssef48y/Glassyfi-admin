@@ -1,4 +1,4 @@
-name: Deploy Glassyfi Admin Panel to GitHub Pages
+name: Deploy Vitrify Admin Panel to GitHub Pages
 
 on:
   push:

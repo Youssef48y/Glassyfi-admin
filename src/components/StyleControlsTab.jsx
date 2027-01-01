@@ -16,8 +16,11 @@ import {
   RefreshCw,
   Unlock,
   Wand2,
+  CircleDot,
+  DownloadCloud,
 } from 'lucide-react';
 import { supabase, triggerSilentSync } from '../lib/supabase';
+import { findMissingStyleControlItems } from '../lib/v333StyleDefaults';
 
 const STYLE_TABS = [
   {
@@ -62,6 +65,13 @@ const STYLE_TABS = [
     icon: Wand2,
     categories: ['wallpaper_effect'],
   },
+  {
+    id: 'dot_shape',
+    label: 'أشكال النقاط',
+    subtitle: 'أشكال نقاط ويدجيت التقدّم (CIRCLE / SQUARE / DIAMOND / RING / CROSS / PLUS)',
+    icon: CircleDot,
+    categories: ['dot_shape'],
+  },
 ];
 
 const CATEGORY_OPTIONS = [
@@ -72,6 +82,7 @@ const CATEGORY_OPTIONS = [
   { value: 'english_font', label: 'الخطوط الإنجليزية (english_font)' },
   { value: 'glass_clock_style', label: 'الساعات الزجاجية (glass_clock_style)' },
   { value: 'wallpaper_effect', label: 'مؤثرات الخلفيات (wallpaper_effect)' },
+  { value: 'dot_shape', label: 'أشكال نقاط التقدّم (dot_shape)' },
 ];
 
 const DIGIT_SUB_FILTERS = [
@@ -120,6 +131,8 @@ export function StyleControlsTab({
   const pendingMapRef = useRef(new Map());
   const seqRef = useRef(0);
   const [bulkBusy, setBulkBusy] = useState('');
+  const [syncingV333, setSyncingV333] = useState(false);
+  const v333AutoSyncAttemptedRef = useRef(false);
 
   // Debounced silent sync state
   const syncTimerRef = useRef(null);
@@ -156,6 +169,11 @@ export function StyleControlsTab({
     setLocalItems(sortStyleRows(merged));
   }, [styleControls]);
 
+  const missingV333Items = useMemo(
+    () => findMissingStyleControlItems(localItems),
+    [localItems],
+  );
+
   const flushSilentSync = useCallback(
     async ({ showToast = false } = {}) => {
       if (syncTimerRef.current) {
@@ -176,6 +194,55 @@ export function StyleControlsTab({
     },
     [notify],
   );
+
+  const handleSyncV333Items = useCallback(
+    async ({ silent = false } = {}) => {
+      const missing = findMissingStyleControlItems(localItems);
+      if (missing.length === 0 || syncingV333) return;
+      setSyncingV333(true);
+      try {
+        const { error } = await supabase
+          .from('style_controls')
+          .upsert(missing, { onConflict: 'category,item_key', ignoreDuplicates: true });
+
+        if (error) throw error;
+
+        setLocalItems((prev) => {
+          const seen = new Set(prev.map((r) => makeRowId(r.category, r.item_key)));
+          const added = missing.filter((m) => !seen.has(makeRowId(m.category, m.item_key)));
+          return sortStyleRows([...prev, ...added]);
+        });
+
+        flushSilentSync();
+        await onRefresh?.();
+        if (!silent) {
+          notify?.(`تمت إضافة ${missing.length} عناصر جديدة لـ v3.3.3 بنجاح ✨`, 'success');
+        } else {
+          notify?.(`تمت مزامنة ${missing.length} عناصر v3.3.3 تلقائياً (الزجاج الجلاتيني، خط ثمانية، أشكال النقاط)`, 'info');
+        }
+      } catch (err) {
+        if (!silent) {
+          notify?.(`تعذر مزامنة عناصر v3.3.3: ${err?.message || 'خطأ غير معروف'}`, 'error');
+        }
+      } finally {
+        setSyncingV333(false);
+      }
+    },
+    [localItems, syncingV333, flushSilentSync, onRefresh, notify],
+  );
+
+  // One-shot additive auto-sync when new v3.3.3 items are missing in Supabase
+  useEffect(() => {
+    if (
+      !loading &&
+      styleControls.length > 0 &&
+      missingV333Items.length > 0 &&
+      !v333AutoSyncAttemptedRef.current
+    ) {
+      v333AutoSyncAttemptedRef.current = true;
+      handleSyncV333Items({ silent: true });
+    }
+  }, [loading, styleControls.length, missingV333Items.length, handleSyncV333Items]);
 
   const scheduleSilentSync = useCallback(() => {
     if (syncTimerRef.current) {
@@ -229,6 +296,7 @@ export function StyleControlsTab({
       english_font: 0,
       glass_clock_style: 0,
       wallpaper_effect: 0,
+      dot_shape: 0,
     };
     localItems.forEach((item) => {
       if (item.category in byCat) byCat[item.category] += 1;
@@ -739,6 +807,46 @@ export function StyleControlsTab({
         </div>
       </div>
 
+      {/* Compact Additive v3.3.3 Sync Banner (only when missing items exist) */}
+      {!loading && missingV333Items.length > 0 && (
+        <div
+          className="glass-panel"
+          style={{
+            padding: '12px 15px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            borderColor: 'rgba(125, 211, 252, 0.35)',
+            background: 'linear-gradient(135deg, rgba(10, 132, 255, 0.12), rgba(28, 31, 38, 0.88))',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: '1 1 260px' }}>
+            <DownloadCloud size={18} color="var(--sky)" style={{ flexShrink: 0 }} />
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-primary)', lineHeight: 1.5 }}>
+              تتوفر <strong>{missingV333Items.length}</strong> عناصر <strong>v3.3.3</strong> جديدة (الزجاج الجلاتيني، خط ثمانية، أشكال نقاط التقدّم) غير مسجلة بعد في قاعدة البيانات.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={syncingV333}
+            onClick={() => handleSyncV333Items({ silent: false })}
+          >
+            {syncingV333 ? (
+              <>
+                <Loader2 size={14} className="spinner" /> جاري المزامنة...
+              </>
+            ) : (
+              <>
+                <DownloadCloud size={14} /> إضافة ومزامنة v3.3.3
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
       {/* Inline Collapsible "+ إضافة عنصر" Form */}
       {showAddForm && (
         <form
@@ -802,7 +910,7 @@ export function StyleControlsTab({
               <input
                 id="sc-key"
                 className="input mono ltr"
-                placeholder="مثال: SMOKED_OBSIDIAN أو ar_cairo"
+                placeholder="مثال: GELATIN_GLASS أو thmanyah_sans أو RING"
                 value={addForm.item_key}
                 onChange={(e) => setAddForm((p) => ({ ...p, item_key: e.target.value }))}
                 required
